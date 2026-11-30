@@ -902,7 +902,7 @@ export class City3D {
   }
 
   drawRibbon(gl) {
-    if (this.ribbon && this.drive && !this.ribbonOff) {
+    if (this.ribbon && (this.drive || this.navOn) && !this.ribbonOff) {
       const r = this.ribbon; const M = this.tileM(r.org[0], r.org[1]); const from = this.along || 0;
       const jam = new Float32Array(18); (this.jams || []).filter((j) => j.to > from).slice(0, 6).forEach((j, i) => jam.set([j.from, j.to, j.sev], i * 3));
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
@@ -923,7 +923,7 @@ export class City3D {
       if (cd) { gl.bindVertexArray(this.cap.v); gl.bindBuffer(gl.ARRAY_BUFFER, this.cap.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, cd); gl.drawElements(gl.TRIANGLES, this.cap.n, gl.UNSIGNED_INT, 0); }
       gl.bindVertexArray(null);
     }
-    if (this.drive && this.soft) this.drawPuck(gl);
+    if ((this.drive || this.navOn) && this.soft) this.drawPuck(gl);
     gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND);
   }
 

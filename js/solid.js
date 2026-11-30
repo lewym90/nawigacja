@@ -34,8 +34,8 @@ function profile(w, h, r) {
 }
 
 /** Odcinki wstęgi: każdy kończy się grotem tuż za skrętem, następny zaczyna się chwilę dalej. */
-export function segments(total, turns, o = RIB) {
-  const out = []; let start = 0; let first = null; const list = [...turns].sort((a, b) => a - b);
+export function segments(total, turns, o = RIB, from = 0) {
+  const out = []; let start = from; let first = null; const list = [...turns].sort((a, b) => a - b);
   list.forEach((at, i) => {
     if (first == null) first = at;
     // skręty bliżej niż o.merge łączą się w jedną strzałkę: grot dopiero za ostatnim z serii
@@ -93,7 +93,7 @@ export function ribbonMesh(path, turns, { style = 'flat', o = RIB } = {}) {
 
   const up = style === 'up'; const heads = []; const leads = [];
   const theta = (s, shaftEnd) => (up ? (Math.PI / 2) * Math.max(0, Math.min(1, (s - (shaftEnd - o.twist)) / (o.twist - 1))) : 0);
-  const segs = segments(total, turns, o);
+  const segs = segments(total, turns, o, path.along[0] || 0); // tor może zaczynać się w środku trasy (okno kilku km)
   for (const sg of segs) {
     const shaftEnd = sg.head ? Math.max(sg.a, sg.b - o.head) : sg.b;
     const ds = new Set([sg.a, shaftEnd]);

@@ -779,36 +779,43 @@ function roadLabels() {
   if (!NEW) return;
   const drive = S.mode === 'nav';
   const own = drive && S.cityCover === true;
-  if (S.city) S.city.drive = own;
+  if (S.city) { S.city.drive = own; S.city.navOn = drive && NEW; } // wstęga, groty i znacznik także poza Lublinem
   const vis = (ids, on) => { for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
   vis(['road-label'], !drive);
   vis(OMT_ROADS, !own);
-  vis(['sel-glow', 'sel-case', 'sel-line', 'sel-core', 'sel-chevron', 'jam-line'], !own); // korek pokazuje się na samej wstędze
+  vis(['sel-glow', 'sel-case', 'sel-line', 'sel-core', 'sel-chevron', 'jam-line'], !(own || (drive && NEW))); // trasę pokazuje wstęga 3D, korek też na niej
 }
 // Auto, kamera i wstęga jadą po tym samym torze, dopasowanym do jezdni własnej mapy.
-function cityRoute() {
+function cityRoute(sFrom = S.pathWin && S.nav && S.pathWin.route === S.nav.route ? S.pathWin.s0 : 0) {
   if (!NEW || !S.city) return;
   const c = S.nav && S.nav.route.coords;
-  if (!c) { cam.path = null; S.city.setRoute(null); for (const m of crossMarkers.values()) m.remove(); crossMarkers.clear(); return; }
-  // Tor liczymy tylko dla początku trasy leżącego w zasięgu danych miasta. Dla trasy przez pół Polski
-  // (np. do Namysłowa) liczenie toru, wstęgi i asfaltu dla 400 km blokowało telefon na kilka minut.
-  let n = c.length;
+  if (!c) { S.pathWin = null; cam.path = null; S.city.setRoute(null); for (const m of crossMarkers.values()) m.remove(); crossMarkers.clear(); return; }
+  // Tor, wstęgę i asfalt liczymy dla okna trasy: od miejsca auta przez cały odcinek w zasięgu danych miasta, a co najmniej 6 km.
+  // Dalej okno przesuwa się w trakcie jazdy (camLoop). Liczenie od razu dla 400 km blokowało telefon na kilka minut.
+  const line = S.nav.route.line; const cum = line.cum; const n = c.length;
+  let i0 = 0; { let lo = 0; let hi = n - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (cum[m] <= sFrom) lo = m; else hi = m - 1; } i0 = lo; }
+  let j = i0;
   if (S.cityTiles) {
     const { grid, set } = S.cityTiles;
-    const inside = ([x, y]) => { const m = toMerc(x, y); const i = Math.floor(m[0] / grid); const j = Math.floor(m[1] / grid); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (set.has(`${i + a}_${j + b}`)) return true; return false; };
-    if (!inside(c[0])) n = 0; else { n = 1; while (n < c.length && inside(c[n])) n++; n = Math.min(c.length, n + 1); }
+    const inside = ([x, y]) => { const m = toMerc(x, y); const i = Math.floor(m[0] / grid); const k = Math.floor(m[1] / grid); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (set.has(`${i + a}_${k + b}`)) return true; return false; };
+    if (inside(c[i0])) while (j < n - 1 && inside(c[j + 1])) j++;
   }
-  if (n < 2) { cam.path = null; S.city.setRoute(null); S.nav.cross = []; return; }
-  const line = S.nav.route.line; const endS = n < c.length && line && line.cum ? line.cum[n - 1] : Infinity;
-  const cc = n < c.length ? c.slice(0, n) : c;
-  const K = 1 / Math.cos((c[0][1] * Math.PI) / 180);
+  let i1 = j; while (i1 < n - 1 && cum[i1] < cum[i0] + 6000) i1++;
+  i1 = Math.min(n - 1, i1 + 1);
+  if (i1 - i0 < 1) { S.pathWin = null; cam.path = null; S.city.setRoute(null); S.nav.cross = []; return; }
+  const s0 = cum[i0]; const endS = i1 >= n - 1 ? Infinity : cum[i1];
+  S.pathWin = { route: S.nav.route, s0, s1: endS };
+  const cc = c.slice(i0, i1 + 1);
+  const K = 1 / Math.cos((cc[0][1] * Math.PI) / 180);
   const steps = S.nav.route.steps || [];
-  const lefts = steps.filter((st) => st.type === 'turn' && /left/.test(st.modifier || '') && st.at <= endS).map((st) => st.at);
-  const turns = steps.filter((st) => wantsArrow(st) && st.at > 0 && st.at <= endS).map((st) => st.at);
-  const path = { ...drivePath(cc.map(([x, y]) => toMerc(x, y)), K, S.axes, { lefts, turns }), K };
+  const inWin = (st) => st.at >= s0 && st.at <= endS;
+  const lefts = steps.filter((st) => st.type === 'turn' && /left/.test(st.modifier || '') && inWin(st)).map((st) => st.at);
+  const turns = steps.filter((st) => wantsArrow(st) && st.at > 0 && inWin(st)).map((st) => st.at);
+  const path = { ...drivePath(cc.map(([x, y]) => toMerc(x, y)), K, S.axes, { lefts: lefts.map((a) => a - s0), turns: turns.map((a) => a - s0) }), K };
+  if (s0) path.along = path.along.map((a) => a + s0);
   path.fill = roadFill(path, K, S.axes);
-  // za granicą danych miasta kamera jedzie po zwykłej linii trasy
-  cam.path = (s) => (s <= endS ? pathAt(path, s, fromMerc) : pointAt(line, s));
+  // poza oknem kamera jedzie po zwykłej linii trasy
+  cam.path = (s) => (s >= s0 && s <= endS ? pathAt(path, s, fromMerc) : pointAt(line, s));
   S.nav.cross = crossings(path, K, S.axes).map((q) => ({ ...q, point: fromMerc(q.x, q.y) }));
   S.city.setRoute(path, turns);
   citySigns();
@@ -971,6 +978,8 @@ function camLoop(now) {
   const p = cam.tick(dt);
   if (!p) return;
   if (S.city) S.city.along = cam.s - (cam.lag || 0) - 1;
+  // okno toru i wstęgi przesuwa się przed autem
+  if (S.mode === 'nav' && S.pathWin && S.pathWin.route === (S.nav && S.nav.route) && S.pathWin.s1 !== Infinity && cam.s > S.pathWin.s1 - 1500) cityRoute(Math.max(0, cam.s - 150));
   closeTick(dt, p);
   const k = S.closeK || 0;
   const zoom = k ? lerp(p.zoom, zoomForDistance(closeDist(), p.center[1], window.innerHeight, NAV_FOV), k) : p.zoom;
