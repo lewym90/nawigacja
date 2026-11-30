@@ -486,7 +486,7 @@ void cutAway(vec3 p){
   fillMesh(path) {
     const runs = path.fill || []; if (!runs.length) return null;
     const { pts, along, K } = path; const P = []; const UV = []; const C = [];
-    const at = (s) => { let i = along.findIndex((x) => x >= s); if (i < 0) i = along.length - 1; return Math.max(1, Math.min(pts.length - 2, i)); };
+    const at = (s) => { let lo = 0; let hi = along.length - 1; if (along[hi] < s) return Math.max(1, Math.min(pts.length - 2, hi)); while (lo < hi) { const m = (lo + hi) >> 1; if (along[m] >= s) hi = m; else lo = m + 1; } return Math.max(1, Math.min(pts.length - 2, lo)); };
     const vx = (q) => { P.push(q[0] - this.O[0], q[1] - this.O[1], 0); UV.push((q[0] % 4000) / 4, (q[1] % 4000) / 4); C.push(1, 1, 1); };
     for (const [a, b] of runs) {
       let prev = null;

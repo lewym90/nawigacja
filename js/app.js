@@ -790,13 +790,25 @@ function cityRoute() {
   if (!NEW || !S.city) return;
   const c = S.nav && S.nav.route.coords;
   if (!c) { cam.path = null; S.city.setRoute(null); for (const m of crossMarkers.values()) m.remove(); crossMarkers.clear(); return; }
+  // Tor liczymy tylko dla początku trasy leżącego w zasięgu danych miasta. Dla trasy przez pół Polski
+  // (np. do Namysłowa) liczenie toru, wstęgi i asfaltu dla 400 km blokowało telefon na kilka minut.
+  let n = c.length;
+  if (S.cityTiles) {
+    const { grid, set } = S.cityTiles;
+    const inside = ([x, y]) => { const m = toMerc(x, y); const i = Math.floor(m[0] / grid); const j = Math.floor(m[1] / grid); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (set.has(`${i + a}_${j + b}`)) return true; return false; };
+    if (!inside(c[0])) n = 0; else { n = 1; while (n < c.length && inside(c[n])) n++; n = Math.min(c.length, n + 1); }
+  }
+  if (n < 2) { cam.path = null; S.city.setRoute(null); S.nav.cross = []; return; }
+  const line = S.nav.route.line; const endS = n < c.length && line && line.cum ? line.cum[n - 1] : Infinity;
+  const cc = n < c.length ? c.slice(0, n) : c;
   const K = 1 / Math.cos((c[0][1] * Math.PI) / 180);
   const steps = S.nav.route.steps || [];
-  const lefts = steps.filter((st) => st.type === 'turn' && /left/.test(st.modifier || '')).map((st) => st.at);
-  const turns = steps.filter((st) => wantsArrow(st) && st.at > 0).map((st) => st.at);
-  const path = { ...drivePath(c.map(([x, y]) => toMerc(x, y)), K, S.axes, { lefts, turns }), K };
+  const lefts = steps.filter((st) => st.type === 'turn' && /left/.test(st.modifier || '') && st.at <= endS).map((st) => st.at);
+  const turns = steps.filter((st) => wantsArrow(st) && st.at > 0 && st.at <= endS).map((st) => st.at);
+  const path = { ...drivePath(cc.map(([x, y]) => toMerc(x, y)), K, S.axes, { lefts, turns }), K };
   path.fill = roadFill(path, K, S.axes);
-  cam.path = (s) => pathAt(path, s, fromMerc);
+  // za granicą danych miasta kamera jedzie po zwykłej linii trasy
+  cam.path = (s) => (s <= endS ? pathAt(path, s, fromMerc) : pointAt(line, s));
   S.nav.cross = crossings(path, K, S.axes).map((q) => ({ ...q, point: fromMerc(q.x, q.y) }));
   S.city.setRoute(path, turns);
   citySigns();
@@ -811,6 +823,7 @@ async function loadAxes() {
   try {
     const idx = await (await fetch(`${CONFIG.cityBase}index.json`)).json();
     const r = await fetch(`${CONFIG.cityBase}axes.bin`); if (!r.ok || !idx.axesOrg) return;
+    S.cityTiles = { grid: idx.grid, set: new Set((idx.roads || []).map(([i, j]) => `${i}_${j}`)) };
     S.axes = parseAxes(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), idx.axesOrg);
     if (S.nav) cityRoute();
   } catch { /* bez osi tor biegnie po trasie */ }
