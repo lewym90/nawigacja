@@ -2,7 +2,7 @@
 // Źródła: OpenStreetMap (Overpass) + własna warstwa poprawek (data/hazards.local.json)
 // + zgłoszenia użytkowników. Własna warstwa wygrywa z OSM przy tym samym id.
 
-import { project, pointAt, bearing, angleDiff, haversine } from './geo.js';
+import { projectNear, pointAt, bearing, angleDiff, haversine } from './geo.js';
 import { fmtDist } from './routing.js';
 import { distWords, plNum } from './speech-pl.js';
 
@@ -156,7 +156,7 @@ export function mergeHazards(osm, local) {
 export function onRoute(route, items, { maxOff = 30 } = {}) {
   const out = [];
   for (const h of items) {
-    const p = project(route.line, [h.lng, h.lat]);
+    const p = projectNear(route.line, [h.lng, h.lat]);
     if (p.dist > maxOff) continue;
     if (h.dir != null) {
       const brg = pointAt(route.line, p.along).bearing;
@@ -173,8 +173,8 @@ export function onRoute(route, items, { maxOff = 30 } = {}) {
 export function sectionsOnRoute(route, sections, { maxOff = 35 } = {}) {
   const out = [];
   for (const s of sections) {
-    const a = project(route.line, s.start);
-    const b = project(route.line, s.end);
+    const a = projectNear(route.line, s.start);
+    const b = projectNear(route.line, s.end);
     if (a.dist > maxOff || b.dist > maxOff) continue;
     if (b.along - a.along >= 100) {
       out.push({ ...s, startAlong: a.along, endAlong: b.along, length: b.along - a.along });

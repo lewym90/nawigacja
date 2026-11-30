@@ -105,6 +105,50 @@ export function project(line, p, hint = null, window = 60) {
   return scan(0, n - 1);
 }
 
+// Siatka odcinków trasy (ok. 1 km na oczko) do szybkiego dopasowania tysięcy punktów (fotoradary) do długiej trasy:
+// bez niej każdy punkt przeglądał wszystkie odcinki i na trasie przez pół Polski telefon zamarzał na kilkadziesiąt sekund.
+const GRID = 0.01;
+const gridCache = new WeakMap();
+function gridOf(line) {
+  let g = gridCache.get(line);
+  if (g) return g;
+  g = new Map();
+  const c = line.coords; const m = 0.002;
+  for (let i = 0; i + 1 < c.length; i++) {
+    const a = c[i]; const b = c[i + 1];
+    const x0 = Math.floor((Math.min(a[0], b[0]) - m * 1.6) / GRID); const x1 = Math.floor((Math.max(a[0], b[0]) + m * 1.6) / GRID);
+    const y0 = Math.floor((Math.min(a[1], b[1]) - m) / GRID); const y1 = Math.floor((Math.max(a[1], b[1]) + m) / GRID);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      const k = x * 100000 + y; const l = g.get(k);
+      if (l) l.push(i); else g.set(k, [i]);
+    }
+  }
+  gridCache.set(line, g);
+  return g;
+}
+
+/**
+ * Jak project(), ale tylko dla punktów leżących do ~150 m od trasy (dalej zwraca dist: Infinity).
+ * Przegląda wyłącznie odcinki z oczka siatki, w którym leży punkt.
+ */
+export function projectNear(line, p) {
+  const n = line.coords.length;
+  if (n < 2) return { dist: Infinity, along: 0, idx: 0, point: line.coords[0], t: 0 };
+  const ids = gridOf(line).get(Math.floor(p[0] / GRID) * 100000 + Math.floor(p[1] / GRID));
+  let best = { dist: Infinity, along: 0, idx: 0, point: p, t: 0 };
+  if (!ids) return best;
+  for (const i of ids) {
+    const a = line.coords[i]; const b = line.coords[i + 1];
+    const B = toLocal(b, a); const P = toLocal(p, a);
+    const len2 = B[0] * B[0] + B[1] * B[1];
+    let t = len2 > 0 ? (P[0] * B[0] + P[1] * B[1]) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(P[0] - B[0] * t, P[1] - B[1] * t);
+    if (d < best.dist) best = { dist: d, along: line.cum[i] + (line.cum[i + 1] - line.cum[i]) * t, idx: i, t, point: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
+  }
+  return best;
+}
+
 /** Punkt na linii po przejściu `along` metrów od początku. */
 export function pointAt(line, along) {
   const a = Math.max(0, Math.min(line.total, along));
