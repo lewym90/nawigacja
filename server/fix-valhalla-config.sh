@@ -17,6 +17,22 @@ def merge(b, o):
         b[k] = merge(b[k], v) if isinstance(v, dict) and isinstance(b.get(k), dict) else v
     return b
 b = json.load(open(base)); o = json.load(open(ours))
-json.dump(merge(b, o), open(out, 'w'), indent=2)
-print('valhalla.json uzupełniony')
+c = merge(b, o)
+# Valhalla przy starcie czyta service_limits.<nazwa>.max_locations itd. dla każdej akcji z loki.actions
+# (np. „tile”). Brak takiego wpisu = awaria startu. Uzupełniamy brakujące wpisy limitami dla auta.
+sl = c.setdefault('service_limits', {})
+auto = dict(sl.get('auto') or {})
+gen = {'max_distance': 5000000.0, 'max_locations': 20, 'max_matrix_distance': 400000.0, 'max_matrix_location_pairs': 2500, 'max_matrix_locations': 50}
+names = set((c.get('loki') or {}).get('actions') or []) | {'auto', 'bicycle', 'pedestrian', 'bus', 'taxi', 'truck', 'motor_scooter', 'motorcycle', 'bikeshare', 'multimodal', 'tile'}
+added = []
+for n in sorted(names):
+    v = sl.get(n)
+    if not isinstance(v, dict):
+        sl[n] = {**gen, **auto}; added.append(n)
+    else:
+        for k, d in gen.items():
+            if k not in v and k in ('max_distance', 'max_locations', 'max_matrix_distance'):
+                v[k] = auto.get(k, d); added.append(f'{n}.{k}')
+json.dump(c, open(out, 'w'), indent=2)
+print('valhalla.json uzupełniony', ('dodane: ' + ', '.join(added)) if added else '')
 PY
