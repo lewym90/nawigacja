@@ -11,6 +11,8 @@ export const QUALITY_PROFILES = {
   ultra: { label: 'Ultra', pixelRatio: 3, radius: 2600, drop: 3600, shadows: true },
   high: { label: 'Wysoka', pixelRatio: 2, radius: 2000, drop: 3000, shadows: true },
   eco: { label: 'Eko', pixelRatio: 1.5, radius: 1300, drop: 1900, shadows: false }, // na długą trasę: mniej grzeje telefon
+  // słabe Androidy i radia: bez modelu miasta, budynki z mapy jako proste pastelowe bryły; wstęga, znacznik i kamera bez zmian
+  lite: { label: 'Lekka', pixelRatio: 1.25, radius: 0, drop: 1, shadows: false, lite: true },
 };
 
 /** Kamera „Z bliska”: 10 m nad jezdnią i 24 m za autem. Patrzy tak, że horyzont wypada w górnej jednej trzeciej ekranu. */

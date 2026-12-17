@@ -38,6 +38,15 @@ import { icon, arrow, hazardPin } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 const settings = loadSettings();
+// Słaby Android (mało pamięci, mało rdzeni albo starsza karta graficzna): od razu tryb „Lekka”, dopóki właściciel sam nie wybierze jakości.
+function weakDevice() {
+  const ua = navigator.userAgent;
+  if (!/Android/i.test(ua)) return false;
+  let gpu = '';
+  try { const g = document.createElement('canvas').getContext('webgl'); const e = g && g.getExtension('WEBGL_debug_renderer_info'); gpu = e ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : ''; } catch { /* brak informacji o karcie */ }
+  return (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4 || /Mali-(4|T[67])|Mali-G(31|51|52|57)|Adreno \(TM\) [345]\d\d|PowerVR/i.test(gpu);
+}
+if (!settings.qualityChosen && settings.quality !== 'lite' && weakDevice()) { settings.quality = 'lite'; settings.autoLite = true; }
 const voice = new Voice();
 voice.enabled = settings.voice;
 voice.setVoice(settings.ttsEngine);
@@ -157,7 +166,8 @@ function installLayers() {
   const routeCase = '#74CFFF';
   const add = (def) => { if (!map.getLayer(def.id)) map.addLayer(def, before); };
   if (CONFIG.cityBase && !map.getLayer('city3d')) {
-    S.city = new City3D(map, { base: CONFIG.cityBase, night, soft: NEW, quality: NEW ? qualityProfile(settings.quality) : null, onCover: (on) => { S.cityCover = on; for (const id of ['building', 'building-3d', 'building-roof']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible'); roadLabels(); } });
+    S.city = new City3D(map, { base: CONFIG.cityBase, night, soft: NEW, quality: NEW ? qualityProfile(settings.quality) : null, onCover: (on) => { S.cityCover = on; buildingLayers(); roadLabels(); } });
+    S.city.lite = !!(NEW && qualityProfile(settings.quality).lite); // tryb lekki dla słabych urządzeń
     map.addLayer(S.city, map.getLayer('boundary') ? 'boundary' : undefined);
     if (NEW) map.addLayer(new CityGround(S.city), before);
     if (S.nav) { S.city.drive = true; cityRoute(); }
@@ -204,6 +214,7 @@ function installLayers() {
   { const src = map.getSource('lanes'); if (src && S.nav && S.nav.laneF) src.setData({ type: 'FeatureCollection', features: S.nav.laneF }); }
   drawSections(S.routes[S.sel]);
   drawTrip();
+  buildingLayers();
   applyAtmosphere();
   if (S.city && S.city.pendingRoute && S.city.gl) { S.city.setRoute(S.city.pendingRoute); S.city.pendingRoute = null; }
   if (S.nav) { S.nav.arrowIdx = null; S.nav.paintedAlong = null; S.nav.aheadAlong = null; }
@@ -234,12 +245,20 @@ function paintRoute(consumed = 0) {
   map.setPaintProperty('sel-case', 'line-gradient', gradientExpr(routeGradient(r || { distance: 1 }, { plain: caseCol, colorByLimit: false, consumed: r && S.nav ? consumed : 0 })));
 }
 
+/** Które budynki z mapy widać: przy modelu miasta żadne, w trybie lekkim pastelowe bryły, poza tym zwykłe z elewacjami. */
+function buildingLayers() {
+  const lite = !!(NEW && qualityProfile(settings.quality).lite); const own = S.cityCover === true;
+  for (const id of ['building', 'building-3d', 'building-roof']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', own || lite ? 'none' : 'visible');
+  if (map.getLayer('building-lite')) map.setLayoutProperty('building-lite', 'visibility', lite && !own ? 'visible' : 'none');
+}
+
 // Światło i niebo zależne od pory dnia (dzień: ciepłe słońce z właściwej strony, noc: zimny księżyc).
 function applyAtmosphere() {
   try {
     const at = S.pos || { lat: map.getCenter().lat, lng: map.getCenter().lng };
     const a = atmosphere(night, new Date(), at.lat, at.lng);
-    map.setLight(a.light);
+    // w trybie lekkim neutralne światło z boku: ściany od słońca jasne, z drugiej strony ciemniejsze, bez ciepłego zabarwienia
+    map.setLight(NEW && qualityProfile(settings.quality).lite && !night ? { anchor: 'map', color: '#ffffff', intensity: 0.42, position: [1.2, 200, 35] } : a.light);
     if (map.setSky) map.setSky(a.sky);
   } catch { /* starsza przeglądarka bez nieba: mapa działa bez tego */ }
 }
@@ -969,8 +988,18 @@ function viewBlocked(p, along) {
 }
 const SKY_RATIO = 2048 / 683; // proporcje obrazów nieba
 let camLast = 0; let skyX = null;
+const fpsWatch = { t0: 0, n: 0 };
 function camLoop(now) {
   requestAnimationFrame(camLoop);
+  // jeśli w jeździe obraz idzie poniżej ~18 klatek na sekundę, przełączamy na „Lekka” (chyba że jakość wybrano ręcznie)
+  if (NEW && S.mode === 'nav' && !document.hidden && !settings.qualityChosen && settings.quality !== 'lite') {
+    if (!fpsWatch.t0 || now - fpsWatch.last > 500) { fpsWatch.t0 = now; fpsWatch.n = 0; }
+    fpsWatch.n++; fpsWatch.last = now;
+    if (now - fpsWatch.t0 > 12000) {
+      if ((fpsWatch.n * 1000) / (now - fpsWatch.t0) < 18) { settings.quality = 'lite'; settings.autoLite = true; saveSettings(settings); applyProfiles(); toast('Włączyłem jakość „Lekka”, żeby obraz był płynny'); }
+      fpsWatch.t0 = now; fpsWatch.n = 0;
+    }
+  }
   if (S.mode !== 'nav' || !S.nav || !S.follow || document.hidden) { camLast = now; return; }
   if (now - camLast < 30) return;
   const dt = Math.min(0.25, (now - camLast) / 1000) * (S.sim ? (S.simSpeedup || 1) : 1); camLast = now;
@@ -1795,7 +1824,8 @@ function applyProfiles() {
   if (!NEW) return;
   const q = qualityProfile(settings.quality);
   map.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
-  if (S.city) S.city.setQuality(q);
+  if (S.city) { const was = S.city.lite; S.city.lite = !!q.lite; if (q.lite && !was) for (const k of [...S.city.tiles.keys()]) S.city.drop(k); S.city.setQuality(q); }
+  buildingLayers(); applyAtmosphere();
   if (nav3d) nav3d.setQuality(settings.quality);
   if (NEW && !nav3d) { if (!bloom && settings.quality === 'ultra') bloom = new Bloom(map); if (bloom) bloom.enable(settings.quality === 'ultra'); } // poświata tylko na Ultra
 }
@@ -1803,7 +1833,7 @@ for (const [seg, list] of [['cameraProfile', CAMERA_PROFILES], ['quality', QUALI
   document.querySelectorAll(`[data-seg=${seg}]`).forEach((el) => {
     el.closest('.m-row').hidden = !NEW;
     el.innerHTML = Object.entries(list).map(([id, p]) => `<button data-v="${id}">${p.label}</button>`).join('');
-    el.querySelectorAll('button').forEach((b) => (b.onclick = () => { settings[seg] = b.dataset.v; saveSettings(settings); syncMenu(); applyProfiles(); }));
+    el.querySelectorAll('button').forEach((b) => (b.onclick = () => { settings[seg] = b.dataset.v; if (seg === 'quality') settings.qualityChosen = true; saveSettings(settings); syncMenu(); applyProfiles(); }));
   });
 }
 applyProfiles();

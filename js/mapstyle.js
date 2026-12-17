@@ -150,6 +150,17 @@ export function buildStyle(mode, cfg, travel = 'auto') {
           'fill-extrusion-vertical-gradient': false,
         },
       },
+      // tryb „Lekka”: gładkie bryły w ciepłych pastelach (odcień zależny od budynku), bez tekstur; włącza je aplikacja
+      {
+        id: 'building-lite', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14, layout: { visibility: 'none' },
+        paint: {
+          'fill-extrusion-color': ['match', ['%', ['round', ['*', ['+', H, ['coalesce', ['get', 'render_min_height'], 0]], 13]], 5],
+            0, mode === 'night' ? '#2a3446' : '#efe7da', 1, mode === 'night' ? '#283040' : '#e6e4df', 2, mode === 'night' ? '#30343f' : '#f1e2d6',
+            3, mode === 'night' ? '#263245' : '#e2e6ea', mode === 'night' ? '#2c3240' : '#ece6dc'],
+          'fill-extrusion-height': H, 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+          'fill-extrusion-opacity': 0.96, 'fill-extrusion-vertical-gradient': true,
+        },
+      },
       { id: 'boundary', type: 'line', source: 'omt', 'source-layer': 'boundary', filter: ['<=', ['get', 'admin_level'], 4], paint: { 'line-color': c.boundary, 'line-width': 0.8, 'line-dasharray': [4, 3] } },
 
       {

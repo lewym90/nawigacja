@@ -566,9 +566,11 @@ export class City3D {
   update() {
     const c = this.map.getCenter(); const br = (this.map.getBearing() * Math.PI) / 180;
     const x = mercX(c.lng); const y = mercY(c.lat);
-    const inside = x > this.box[0] && x < this.box[2] && y > this.box[1] && y < this.box[3];
+    // tryb lekki: bez modelu miasta, tylko wstęga i znacznik na zwykłej mapie
+    const inside = !this.lite && x > this.box[0] && x < this.box[2] && y > this.box[1] && y < this.box[3];
     if (inside !== this.cover) { this.cover = inside; this.onCover?.(inside); }
     this.eye = [x, y];
+    if (this.lite) return;
     const ax = x + Math.sin(br) * 500; const ay = y + Math.cos(br) * 420;
     const g = this.grid; const R = this.soft ? this.q.radius : 1300; const want = [];
     for (let i = Math.floor((ax - R) / g); i <= Math.floor((ax + R) / g); i++) {
