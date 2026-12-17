@@ -110,7 +110,7 @@ export function mergeSources(layers, local) {
       let dup = null;
       const cx = Math.floor(c.lng * 500), cy = Math.floor(c.lat * 500);
       for (let dx = -1; dx <= 1 && !dup; dx++) for (let dy = -1; dy <= 1 && !dup; dy++) {
-        for (const o of camCell.get(`${cx + dx}:${cy + dy}`) || []) if ((o.type === 'redlight') === (c.type === 'redlight') && near(o, c, 40)) { dup = o; break; }
+        for (const o of camCell.get(`${cx + dx}:${cy + dy}`) || []) if ((o.type === 'redlight') === (c.type === 'redlight') && near(o, c, o.source !== c.source ? 120 : 40)) { dup = o; break; } // to samo urządzenie w GITD i OSM bywa zaznaczone do ~100 m obok
       }
       if (dup) {
         if (dup.limit == null && c.limit != null) dup.limit = c.limit;
@@ -127,7 +127,8 @@ export function mergeSources(layers, local) {
     }
     for (const x of layer.sections || []) {
       if (ids.has(x.id)) continue;
-      const dup = secs.find((o) => haversine(o.start, x.start) <= 150 && haversine(o.end, x.end) <= 150);
+      const tol = (o) => (o.source !== x.source ? 400 : 150); // GITD i OSM różnie stawiają początek i koniec tego samego odcinka
+      const dup = secs.find((o) => haversine(o.start, x.start) <= tol(o) && haversine(o.end, x.end) <= tol(o));
       if (dup) { if (dup.limit == null && x.limit != null) dup.limit = x.limit; continue; }
       ids.add(x.id);
       secs.push({ ...x });

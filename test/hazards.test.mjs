@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { destination } from '../js/geo.js';
-import { parseOverpass, mergeHazards, onRoute, sectionsOnRoute, HazardWatch, SectionTracker, ReportStore, overpassQuery } from '../js/hazards.js';
+import { parseOverpass, mergeHazards, onRoute, sectionsOnRoute, HazardWatch, mergeSources, SectionTracker, ReportStore, overpassQuery } from '../js/hazards.js';
 import { fakeRoute } from './helpers.mjs';
 
 const mem = () => {
@@ -193,4 +193,20 @@ test('sectionsOnRoute: odcinek bez znanego kierunku (GITD) działa też w drugą
   assert.equal(r.length, 1);
   assert.ok(r[0].endAlong > r[0].startAlong);
   assert.equal(sectionsOnRoute(route, [{ ...s, bidir: false }]).length, 0);
+});
+
+test('mergeSources: ten sam fotoradar z GITD i OSM ~90 m obok to jedno urządzenie, dwa z jednego źródła zostają', () => {
+  const osm = { cameras: [{ id: 'o1', type: 'camera', lng: 22.5, lat: 51.2, source: 'osm' }, { id: 'o2', type: 'camera', lng: 22.5, lat: 51.2006, source: 'osm' }], sections: [] };
+  const gitd = { cameras: [{ id: 'g1', type: 'camera', lng: 22.5, lat: 51.2008, limit: 50, source: 'gitd' }], sections: [] };
+  const m = mergeSources([osm, gitd], null);
+  assert.equal(m.cameras.length, 2);
+  assert.ok(m.cameras.some((c) => c.limit === 50));
+});
+
+test('mergeSources: odcinek z GITD i OSM z końcami 300 m od siebie liczy się raz', () => {
+  const osm = { cameras: [], sections: [{ id: 'os', type: 'section', start: [22.5, 51.2], end: [22.6, 51.2], source: 'osm' }] };
+  const gitd = { cameras: [], sections: [{ id: 'gs', type: 'section', start: [22.504, 51.2], end: [22.596, 51.2], limit: 90, source: 'gitd' }] };
+  const m = mergeSources([osm, gitd], null);
+  assert.equal(m.sections.length, 1);
+  assert.equal(m.sections[0].limit, 90);
 });
