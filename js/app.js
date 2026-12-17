@@ -1853,11 +1853,12 @@ document.querySelectorAll('[data-seg=theme] button').forEach((b) => (b.onclick =
   settings.theme = b.dataset.v; saveSettings(settings); syncMenu(); applyTheme();
 }));
 document.querySelectorAll('[data-seg=engine] button').forEach((b) => (b.onclick = () => {
-  if (b.disabled) { toast('Agata jest jeszcze niedostępna', 2000); return; }
+  if (b.disabled) return;
   settings.ttsEngine = b.dataset.v; voice.setVoice(b.dataset.v); saveSettings(settings); syncMenu();
   voice.unlock();
-  const who = b.dataset.v === 'ewa' ? 'Ewa' : 'Zosia';
-  voice.say(S.mode === 'nav' ? `Teraz mówi ${who}.` : `Cześć, jestem ${who}. Za trzysta metrów skręć w prawo.`, { urgent: true });
+  const who = (VOICES.find((v) => v.id === b.dataset.v) || {}).name || 'głos telefonu';
+  const me = b.dataset.v === 'system' ? 'Mówi głos telefonu, działa bez internetu.' : `Cześć, jestem ${who}.`;
+  voice.say(S.mode === 'nav' ? (b.dataset.v === 'system' ? me : `Teraz mówi ${who}.`) : `${me} Za trzysta metrów skręć w prawo.`, { urgent: true });
 }));
 
 $('btn-voice-log').onclick = () => {
@@ -1877,7 +1878,7 @@ $('btn-voice-test').onclick = () => {
   voice.unlock();
   const i = voice.test();
   const msg = !i.supported ? 'Ta przeglądarka nie ma syntezatora mowy'
-    : i.cloud ? 'Głos z serwera. Pierwsze zdanie może potrwać kilka sekund. Gdy serwer nie odpowiada, mówi Zosia.'
+    : i.cloud ? 'Głos z serwera. Pierwsze zdanie może potrwać kilka sekund. Gdy serwer albo internet zawiedzie, mówi głos telefonu.'
     : i.pl ? `Głos polski: ${i.pl}. Teraz bez sygnału, sama mowa. Słychać Zosię?`
     : `Brak polskiego głosu (głosów: ${i.voices}). Dodaj go: Ustawienia, Dostępność, Treści czytane, Głosy.`;
   toast(msg, 9000);

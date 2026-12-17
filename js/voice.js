@@ -43,7 +43,7 @@ export class Voice {
     this.maxUtteranceMs = maxUtteranceMs;
     this.lastError = null;
     this.onError = null;
-    this.engine = 'system'; // 'system' = Zosia (głos telefonu), 'cloud' = nagrania z własnego serwera (Ewa, Agata)
+    this.engine = 'system'; // 'system' = głos telefonu, 'cloud' = nagrania z własnego serwera (Marek, Zofia)
     this.cloudVoice = 'ewa';
     this.player = null;
     this.cache = new Map();
@@ -84,9 +84,9 @@ export class Voice {
     return this.voice;
   }
 
-  /** 'system' (Zosia), 'ewa' lub 'agata'. */
+  /** 'system' (głos telefonu) albo głos z serwera: 'marek', 'zofia' (oraz dawne 'ewa', 'agata'). */
   setVoice(name) {
-    if (name === 'ewa' || name === 'agata') { this.engine = 'cloud'; this.cloudVoice = name; } else { this.engine = 'system'; }
+    if (['marek', 'zofia', 'ewa', 'agata'].includes(name)) { this.engine = 'cloud'; this.cloudVoice = name; } else { this.engine = 'system'; }
   }
 
   /** Cicha wypowiedź przy pierwszym dotknięciu ekranu: odblokowuje mowę po ponownym uruchomieniu aplikacji. */

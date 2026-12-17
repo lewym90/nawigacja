@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Usługa głosu dla nawigacji: zamienia zdanie na nagranie i pamięta je na dysku.
-Głosy: ewa = polski model Pocket TTS liczony na tym serwerze (bez kosztów), agata = Gemini TTS (wymaga klucza).
+Głosy: marek i zofia = neuronowe głosy Microsoftu (darmowa usługa czytania z przeglądarki Edge, biblioteka edge-tts),
+ewa = polski model Pocket TTS liczony na tym serwerze (bez kosztów), agata = Gemini TTS (wymaga klucza).
+Każde zdanie generuje się raz i zostaje na dysku na zawsze, więc nawet gdy Microsoft coś zmieni, znane zdania dalej grają.
 Klucz API (opcjonalny, tylko dla Agaty) jest w pliku /etc/nav-tts.env: GEMINI_KEY=..., aplikacja go nie widzi.
 Uruchamia się przez systemd i słucha tylko na 127.0.0.1; z internetu wystawia ją Caddy.
 """
@@ -26,6 +28,9 @@ GAP = float(os.environ.get('NAV_TTS_GAP', '7'))  # minimalny odstęp między zap
 gate = threading.Condition()
 gstate = {'next': 0.0, 'urgent': 0}
 last_err = {'msg': ''}
+EDGE = {'marek': 'pl-PL-MarekNeural', 'zofia': 'pl-PL-ZofiaNeural'}
+EDGE_RATE = os.environ.get('NAV_TTS_EDGE_RATE', '+5%')
+edge_sem = threading.BoundedSemaphore(4)  # najwyżej 4 zdania naraz do Microsoftu
 
 
 def acquire(urgent):
@@ -109,12 +114,42 @@ def synth_ewa(text):
         return buf.getvalue()
 
 
+def synth_edge(text, voice):
+    """Głos Microsoftu przez edge-tts; zwraca MP3 (24 kHz, 48 kb/s)."""
+    import asyncio
+    import edge_tts
+
+    async def run():
+        buf = bytearray()
+        async for c in edge_tts.Communicate(text, EDGE[voice], rate=EDGE_RATE).stream():
+            if c['type'] == 'audio':
+                buf += c['data']
+        return bytes(buf)
+
+    with edge_sem:
+        last = None
+        for attempt in range(2):
+            try:
+                data = asyncio.run(asyncio.wait_for(run(), 15))
+                if data:
+                    return data
+                last = 'pusta odpowiedź'
+            except Exception as e:  # noqa: BLE001
+                last = f'{type(e).__name__}: {e}'
+            last_err['msg'] = f'edge: {last}'[:300]
+            time.sleep(0.5)
+        raise RuntimeError(f'edge: {last}')
+
+
 def get_audio(text, voice='ewa', urgent=False):
-    ident = f'{MODEL}|{VOICE}' if voice == 'agata' else 'pocket-pl-6l'
+    """Zwraca (dane, typ). Nagranie liczy się raz i zostaje na dysku."""
+    ident = f'{MODEL}|{VOICE}' if voice == 'agata' else f'{EDGE[voice]}|{EDGE_RATE}' if voice in EDGE else 'pocket-pl-6l'
     h = hashlib.sha256(f'{voice}|{ident}|{text}'.encode()).hexdigest()[:40]
-    path = os.path.join(CACHE, h + '.wav')
+    ext = '.mp3' if voice in EDGE else '.wav'
+    ctype = 'audio/mpeg' if voice in EDGE else 'audio/wav'
+    path = os.path.join(CACHE, h + ext)
     if os.path.exists(path):
-        return open(path, 'rb').read()
+        return open(path, 'rb').read(), ctype
     with lock:
         ev = inflight.get(h)
         if ev is None:
@@ -125,7 +160,7 @@ def get_audio(text, voice='ewa', urgent=False):
     if not owner:
         ev.wait(70)
         if os.path.exists(path):
-            return open(path, 'rb').read()
+            return open(path, 'rb').read(), ctype
         raise RuntimeError('nie udało się')
     try:
         if voice == 'agata':
@@ -140,12 +175,14 @@ def get_audio(text, voice='ewa', urgent=False):
             data = synth(text, urgent)
             with lock:
                 day['n'] += 1
+        elif voice in EDGE:
+            data = synth_edge(text, voice)
         else:
             data = synth_ewa(text)
         tmp = path + '.tmp'
         open(tmp, 'wb').write(data)
         os.replace(tmp, path)
-        return data
+        return data, ctype
     finally:
         with lock:
             inflight.pop(h, None)
@@ -181,7 +218,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path.endswith('/health'):
-            self._send(200, json.dumps({'ok': True, 'ewa': bool(_ewa), 'agata': bool(KEY), 'model': MODEL, 'voice': VOICE, 'new_today': day['n'], 'gap_s': GAP, 'last_error': last_err['msg']}).encode(), 'application/json')
+            self._send(200, json.dumps({'ok': True, 'ewa': bool(_ewa), 'edge': list(EDGE), 'agata': bool(KEY), 'model': MODEL, 'voice': VOICE, 'new_today': day['n'], 'gap_s': GAP, 'last_error': last_err['msg']}).encode(), 'application/json')
             return
         o = self.headers.get('Origin', '')
         if o and o not in ALLOWED and not re.match(r'^http://(localhost|127\.0\.0\.1)(:\d+)?$', o):
@@ -189,11 +226,12 @@ class H(BaseHTTPRequestHandler):
             return
         t = ' '.join((parse_qs(u.query).get('t', [''])[0]).split())
         voice = parse_qs(u.query).get('v', ['ewa'])[0]
-        if voice not in ('ewa', 'agata') or not t or len(t) > MAXLEN:
+        if voice not in ('ewa', 'agata', *EDGE) or not t or len(t) > MAXLEN:
             self._send(400, b'zly tekst')
             return
         try:
-            self._send(200, get_audio(t, voice, parse_qs(u.query).get('u', ['0'])[0] == '1'), 'audio/wav', {'Cache-Control': 'public, max-age=31536000, immutable'})
+            data, ctype = get_audio(t, voice, parse_qs(u.query).get('u', ['0'])[0] == '1')
+            self._send(200, data, ctype, {'Cache-Control': 'public, max-age=31536000, immutable'})
         except PermissionError as e:
             self._send(429, str(e).encode())
         except Exception as e:  # noqa: BLE001

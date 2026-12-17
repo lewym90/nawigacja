@@ -41,7 +41,7 @@ export const CONFIG = {
   zoom: 12,
 };
 
-export const APP_VERSION = '0.32.2';
+export const APP_VERSION = '0.33.0';
 
 export const STORAGE = { settings: 'nav.settings', lastDest: 'nav.lastDest' };
 
@@ -58,14 +58,17 @@ export const DEFAULT_SETTINGS = {
   ortho: false, // zdjęcia lotnicze pod mapą
   routeColor: false, // jednolita wstęga z projektu; kolor limitu można włączyć w ustawieniach
   roadAlerts: true, // zakręty z zalecaną prędkością, przejazdy kolejowe, progi, szkoły // trasa kolorowana limitem prędkości
-  ttsEngine: 'system', // system = Zosia (głos telefonu) | ewa = nagrania z własnego serwera (Pocket) | agata = Gemini (nieaktywna)
+  ttsEngine: 'marek', // marek / zofia = głosy Microsoftu przez własny serwer (z pamięcią nagrań) | system = głos telefonu, działa bez internetu
 };
 
-/** Lektorzy do wyboru w ustawieniach. Agata (Gemini) wymaga płatnego klucza: włączymy ją po decyzji. */
+/**
+ * Lektorzy do wyboru w ustawieniach. Marek i Zofia przychodzą z serwera; gdy serwer lub internet zawiedzie,
+ * to samo zdanie mówi głos telefonu („Offline”). Ewa (Pocket) i Agata (Gemini) zostały tylko po stronie serwera.
+ */
 export const VOICES = [
-  { id: 'system', label: 'Zosia', enabled: true },
-  { id: 'ewa', label: 'Ewa', enabled: true },
-  { id: 'agata', label: 'Agata', enabled: false },
+  { id: 'marek', label: 'Marek', name: 'Marek', enabled: true },
+  { id: 'zofia', label: 'Zofia', name: 'Zofia', enabled: true },
+  { id: 'system', label: 'Offline', name: 'głos telefonu', enabled: true },
 ];
 
 export function loadSettings() {
@@ -75,6 +78,7 @@ export function loadSettings() {
     if (!st.ttsMigrated034) { st.ttsMigrated034 = true; if (st.ttsEngine === 'cloud') st.ttsEngine = 'system'; }
     if (!st.look110) { st.look110 = true; st.ortho = false; } // zdjęcia z góry rozmazują się przy niskim widoku
     if (!st.look100) { st.look100 = true; st.routeColor = false; } // nowa szata: wstęga w jednym kolorze także u dotychczasowych użytkowników
+    if (!st.voice033) { st.voice033 = true; if (st.ttsEngine === 'ewa' || st.ttsEngine === 'agata' || st.ttsEngine === 'system') st.ttsEngine = 'marek'; } // 0.33: nowe głosy
     if (!VOICES.some((v) => v.id === st.ttsEngine && v.enabled)) st.ttsEngine = 'system'; // stare ustawienia („Naturalny”, „Wbudowany”) i głosy niedostępne
     return st;
   } catch {

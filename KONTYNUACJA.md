@@ -254,3 +254,11 @@ curl -s https://188-68-247-201.sslip.io/fixes/health    # czy serwis poprawek st
 ```
 
 Koniec pliku. Po przeczytaniu i uruchomieniu testów: napisz właścicielowi krótko, że przejąłeś pracę, i przejdź do sekcji 9A.
+
+## 0.33.0 — nowe głosy (17.12.2026)
+- Decyzja właściciela: lektorzy **Marek** i **Zofia** (neuronowe głosy Microsoftu pl-PL-MarekNeural / ZofiaNeural przez bibliotekę edge-tts na serwerze, tempo +5%) do wyboru w ustawieniach i w szybkim menu w trakcie jazdy, plus **Offline** = głos telefonu.
+- Ewa (Pocket) i Agata (Gemini) zniknęły z menu; po stronie serwera zostały. Dawne ustawienia (Zosia/Ewa/Agata) przechodzą raz na Marka (`voice033`).
+- Serwer: `nav-tts.py` obsługuje v=marek|zofia, zapisuje MP3 na dysku na zawsze (te same zdania nie idą drugi raz do Microsoftu), najwyżej 4 zapytania naraz, 2 próby, limit 15 s.
+- Awaria serwera/internetu albo blokada Microsoftu: aplikacja w tym samym zdaniu przechodzi na głos telefonu (po 3 błędach chmura wstrzymana na 60 s).
+- Odrzucone: Piper (gosia/darkman/mc_speech) brzmi jak lepsza Zosia; XTTS-v2, VoxPolska, Qwen3-TTS za wolne na VPS bez GPU (XTTS ma też licencję niekomercyjną).
+- Instalacja na serwerze: `server/install.sh` z `REF=<sha>` (doinstalowuje edge-tts).

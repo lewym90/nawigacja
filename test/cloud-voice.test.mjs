@@ -18,10 +18,26 @@ test('silnik chmury: gdy serwer nie odpowiada, mówi głos telefonu i po 2 błę
   assert.equal(spoken.length, 4);
 });
 
-test('wybór lektora: Zosia = telefon, Ewa i Agata = serwer, nieznany = Zosia', () => {
+test('wybór lektora: Marek, Zofia (i dawne Ewa, Agata) = serwer, system i nieznany = telefon', () => {
   const v = new Voice();
+  v.setVoice('marek'); assert.deepEqual([v.engine, v.cloudVoice], ['cloud', 'marek']);
+  v.setVoice('zofia'); assert.deepEqual([v.engine, v.cloudVoice], ['cloud', 'zofia']);
   v.setVoice('ewa'); assert.deepEqual([v.engine, v.cloudVoice], ['cloud', 'ewa']);
   v.setVoice('agata'); assert.deepEqual([v.engine, v.cloudVoice], ['cloud', 'agata']);
   v.setVoice('system'); assert.equal(v.engine, 'system');
   v.setVoice('robot'); assert.equal(v.engine, 'system');
+});
+
+test('ustawienia 0.33: dawni lektorzy (Zosia, Ewa, Agata) przechodzą na Marka, wybór zostaje potem zapamiętany', async () => {
+  const store = {};
+  globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } };
+  const { loadSettings, saveSettings, STORAGE } = await import('../js/config.js');
+  for (const old of ['system', 'ewa', 'agata']) {
+    store[STORAGE.settings] = JSON.stringify({ ttsEngine: old });
+    assert.equal(loadSettings().ttsEngine, 'marek');
+  }
+  const s = loadSettings(); s.ttsEngine = 'system'; saveSettings(s);
+  assert.equal(loadSettings().ttsEngine, 'system');
+  delete store[STORAGE.settings];
+  assert.equal(loadSettings().ttsEngine, 'marek');
 });
