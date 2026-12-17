@@ -463,20 +463,48 @@ export function rampLoops(route) {
     const e = idx(steps[i + 1].maneuver.location); const p = midOf(coords, a, e > a ? e : b);
     if (p) out.push(p);
   }
-  return out;
+  // Ogólnie: kilka manewrów w ciągu 1,5 km, po których jedziemy dalej tą samą linią co przed nimi (ten sam kierunek,
+  // do 40 m w bok od przedłużenia drogi). To objazd (zjazd i powrót, „ucho” przez boczną uliczkę) — próbujemy jechać prosto.
+  const M_LAT = 111320; const gen = [];
+  for (let i = 1; i < steps.length - 2; i++) {
+    const t = steps[i].maneuver.type; if (t === 'arrive' || t === 'depart') continue;
+    const a = idx(steps[i].maneuver.location); if (a < 1) continue;
+    const pa = coords[a]; const pb0 = coords[back(a, 100)]; const before = bearingOf(pb0, pa);
+    const ux = Math.sin(rad(before)); const uy = Math.cos(rad(before)); const mLng = M_LAT * Math.cos(rad(pa[1]));
+    for (let j = i + 2; j < Math.min(steps.length, i + 6); j++) {
+      if (steps[j].maneuver.type === 'arrive') break;
+      const b = idx(steps[j].maneuver.location); if (b <= a) continue;
+      let along = 0; for (let k = a; k < b; k++) along += distM(coords[k], coords[k + 1]); if (along > RAMP.chainM) break;
+      const q = coords[fwd(b, 200)]; const dx = (q[0] - pa[0]) * mLng; const dy = (q[1] - pa[1]) * M_LAT;
+      const ahead = dx * ux + dy * uy; const side = Math.abs(dx * uy - dy * ux);
+      if (ahead < 150 || side > 40 || angDiff(before, bearingOf(pa, q)) > RAMP.maxTurn) continue;
+      if (along - ahead < 25) continue; // prawie bez nadkładania drogi: to nie objazd
+      const e = idx(steps[i + 1].maneuver.location); const p = midOf(coords, a, e > a ? e : b);
+      if (p && !out.some((o) => distM(o, p) < 60) && !gen.some((o) => distM(o.p, p) < 60)) gen.push({ p, extra: along - ahead });
+      break;
+    }
+  }
+  gen.sort((x, y) => y.extra - x.extra); // najpierw największe objazdy
+  return [...out, ...gen.map((g) => g.p)];
 }
 
 export async function straightenRamps(route0, requestFn) {
-  // każdy podejrzany zjazd osobno: wykluczenie naraz także prawdziwych zjazdów (np. w Warszawie) psuło całą trasę i nic nie prostowało
-  const pts = rampLoops(route0.routes[0]).slice(0, 4); let cur = route0; const ex = [];
-  for (const p of pts) {
-    let cand; try { cand = await requestFn([...ex, p]); } catch { continue; }
-    const a = cur.routes[0]; const b = cand.routes && cand.routes[0];
-    if (!b || b.distance > a.distance + RAMP.maxLenAddM || b.duration > a.duration + RAMP.maxTimeAddS) continue;
-    ex.push(p); cur = cand;
+  // Każdy podejrzany objazd osobno i równolegle (wykluczenie wszystkich naraz psuło trasę), potem razem te, które pomogły.
+  const pts = rampLoops(route0.routes[0]).slice(0, 5); if (!pts.length) return { osrm: route0, ex: [] };
+  const a = route0.routes[0];
+  const nSteps = (r) => r.legs.reduce((k, l) => k + l.steps.length, 0);
+  // nowa trasa musi być prostsza (mniej manewrów), nie tylko inna, i nie może być wyraźnie dłuższa ani wolniejsza
+  const ok = (c, n = 1) => { const b = c && c.routes && c.routes[0]; return b && nSteps(b) < nSteps(a) && b.distance <= a.distance + RAMP.maxLenAddM * n && b.duration <= a.duration + RAMP.maxTimeAddS * n; };
+  const singles = await Promise.all(pts.map((p) => requestFn([p]).catch(() => null)));
+  const good = pts.map((p, k) => ({ p, c: singles[k] })).filter((g) => ok(g.c));
+  if (!good.length) return { osrm: route0, ex: [] };
+  let best = good.reduce((x, y) => (y.c.routes[0].duration < x.c.routes[0].duration ? y : x)); let res = { osrm: best.c, ex: [best.p] };
+  if (good.length > 1) {
+    const all = good.map((g) => g.p); const c = await requestFn(all).catch(() => null);
+    if (ok(c, all.length)) res = { osrm: c, ex: all };
   }
-  if (ex.length) cur.ramps = `prosto zamiast łącznic: ${ex.length}`;
-  return { osrm: cur, ex };
+  res.osrm.ramps = `prosto zamiast objazdu: ${res.ex.length}`;
+  return res;
 }
 
 export async function fetchValhallaRoutes(base, points, { costing = 'auto', alternatives = true, heading = null, pref = DEFAULT_PREF, avoidMinor = true, timeoutMs = 9000, fixExclude = null } = {}) {

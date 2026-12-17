@@ -21,11 +21,11 @@ test('rampLoops: zjazd w bok na inną drogę zostaje', () => {
 test('straightenRamps: każdy zjazd sprawdzany osobno, zły kandydat nie blokuje dobrego', async () => {
   const { straightenRamps } = await import('../js/valhalla.js');
   const c = west(60);
-  const mk = (d, t) => ({ routes: [{ distance: d, duration: t, geometry: { coordinates: c }, legs: [{ steps: [] }] }] });
+  const mk = (d, t) => ({ routes: [{ distance: d, duration: t, geometry: { coordinates: c }, legs: [{ steps: [st('depart', 0, c, 0), st('arrive', 59, c, 0)] }] }] });
   const route0 = { routes: [{ distance: 10000, duration: 600, geometry: { coordinates: c }, legs: [{ steps: [st('depart', 0, c, 700), st('off ramp', 10, c, 350), st('fork', 15, c, 350), st('on ramp', 20, c, 1400), st('off ramp', 35, c, 300), st('fork', 40, c, 300), st('on ramp', 45, c, 900), st('arrive', 59, c, 0)] }] }] };
-  const calls = [];
-  const res = await straightenRamps(route0, async (ex) => { calls.push(ex.length); return ex.length === 1 ? mk(10050, 640) : mk(17000, 900); });
-  assert.deepEqual(calls, [1, 2]);
+  const calls = []; let first = null;
+  const res = await straightenRamps(route0, async (ex) => { calls.push(ex.length); first = first || ex[0]; return ex.length === 1 && ex[0] === first ? mk(10050, 640) : mk(17000, 900); });
+  assert.equal(calls.length, 2); // dwa osobne sprawdzenia, łączone dopiero gdy pomogło więcej niż jedno
   assert.equal(res.ex.length, 1);
   assert.equal(res.osrm.routes[0].distance, 10050);
 });
