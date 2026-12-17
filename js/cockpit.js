@@ -162,7 +162,10 @@ export function wantsArrow(step) {
   const t = step.type || '';
   if (['arrive', 'depart', 'continue', 'new name', 'notification'].includes(t)) return false;
   const m = step.modifier || '';
-  if (t === 'turn' && m === 'straight') return false;
+  // 0.34.1: pionowy grot tylko przy prawdziwym skręcie. Jazda prosto, lekkie rozwidlenia, zjazdy i wjazdy pod małym kątem go nie dostają.
+  if (m === 'straight' || !m && !/roundabout|rotary/.test(t)) return false;
+  if (/^exit (roundabout|rotary)$/.test(t)) return false;
+  if (['fork', 'merge', 'on ramp', 'off ramp'].includes(t) && /^slight/.test(m)) return false;
   return true;
 }
 

@@ -127,7 +127,6 @@ export function buildStyle(mode, cfg, travel = 'auto') {
       { ...road('asphalt-mid', ['tertiary', 'secondary'], c.roadMid, meters(0.4, 2.6, 9)), minzoom: 15 },
       { ...road('asphalt-main', ['primary'], c.roadMain, meters(0.8, 3.2, 12)), minzoom: 15 },
       { ...road('asphalt-major', ['motorway', 'trunk'], c.roadMajor, meters(1.1, 3.8, 18)), minzoom: 15 },
-      { ...road('lane-line', ['tertiary', 'secondary', 'primary', 'trunk'], c.roadLine, ['interpolate', ['exponential', 2], ['zoom'], 15, 0.4, 21, 14], { 'line-dasharray': [6, 9], 'line-opacity': 0.85 }), minzoom: 15, layout: { 'line-cap': 'butt', 'line-join': 'round' } },
 
       { id: 'building', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13, maxzoom: 15.5, paint: { 'fill-color': c.building, 'fill-opacity': 0.9 } },
       {

@@ -90,6 +90,16 @@ test('strzałka na jezdni: trzon wzdłuż trasy, grot na końcu skierowany zgodn
   assert.equal(maneuverArrow(r.line, 3, { before: 1, after: 2 }), null); // za krótka
 });
 
+test('wantsArrow 0.34.1: jazda prosto, lekkie rozwidlenia i zjazdy z ronda bez grota', () => {
+  assert.equal(wantsArrow({ type: 'fork', modifier: 'straight' }), false);
+  assert.equal(wantsArrow({ type: 'fork', modifier: 'slight right' }), false);
+  assert.equal(wantsArrow({ type: 'off ramp', modifier: 'slight right' }), false);
+  assert.equal(wantsArrow({ type: 'exit roundabout', modifier: 'right' }), false);
+  assert.equal(wantsArrow({ type: 'roundabout', modifier: '' }), true);
+  assert.equal(wantsArrow({ type: 'off ramp', modifier: 'right' }), true);
+  assert.equal(wantsArrow({ type: 'end of road', modifier: 'left' }), true);
+});
+
 test('wantsArrow: skręty tak, prosto i cel nie', () => {
   assert.equal(wantsArrow({ type: 'turn', modifier: 'right' }), true);
   assert.equal(wantsArrow({ type: 'roundabout' }), true);

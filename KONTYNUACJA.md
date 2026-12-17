@@ -272,3 +272,5 @@ Koniec pliku. Po przeczytaniu i uruchomieniu testów: napisz właścicielowi kr�
 - Znaczniki fotoradarów/odcinków w jeździe: widoczne tylko od 40 m za autem do 1200 m przed nim (`markersNear`).
 - Tekst: rozwidlenie prosto = „Jedź dalej drogą wojewódzką 809” / „Jedź dalej prosto” zamiast „Jedź prosto w drogę…”.
 - Test jezdni `road.py` (względem BDOT) nie ma już zastosowania.
+- 0.34.1: usunięte malowane przerywane pasy (`lane-line` w stylu i `lane-div` z danych pasów), bo wstęga po osi drogi wyglądała, jakby jechała po liniach. Pionowy grot tylko przy prawdziwym skręcie (`wantsArrow`: bez jazdy prosto, lekkich rozwidleń/zjazdów i zjazdów z ronda).
+- Trasa Północna 3 → Warszawa z Valhalli: Al. Solidarności → rampy „Czuby/LSM” (DW809) → węzeł Lublin Sławinek → S12/S17. Korytarz poprawny, mylący jest kierunek ze znaku rampy. Czeka na potwierdzenie właściciela, którędy jeździ.
