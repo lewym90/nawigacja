@@ -76,6 +76,16 @@ function refPhrase(ref) {
   return { prep: 'w', text: `drogę wojewódzką ${p.num}` };
 }
 
+/** Narzędnik numeru drogi: „drogą wojewódzką 809”, „autostradą A2” albo null. */
+export function refAlong(ref) {
+  const p = parseRoadRef(ref);
+  if (!p) return null;
+  if (p.kind === 'autostrada') return `autostradą A${p.num}`;
+  if (p.kind === 'ekspresowa') return `drogą ekspresową S${p.num}`;
+  if (p.kind === 'krajowa') return `drogą krajową ${p.num}`;
+  return `drogą wojewódzką ${p.num}`;
+}
+
 // ---------- Odmiana nazw ulic (biernik: „w ulicę Krężnicką”) ----------
 
 // Przymiotniki żeńskie, których nie da się rozpoznać po końcówce.

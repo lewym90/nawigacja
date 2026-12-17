@@ -417,7 +417,7 @@ export function drivePath(raw, K = 1, axes = null, { lefts = [], turns = [], leg
     }
     pts = T;
   }
-  if (!axes) return { pts: smooth(pts, 5), along };
+  if (!axes) return { pts: smooth(pts, 3), along }; // lekkie wygładzenie: łuki zostają na jezdni
   return { pts: contain(smooth(contain(pts, K, axes), 2), K, axes), along };
 }
 

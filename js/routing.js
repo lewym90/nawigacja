@@ -3,7 +3,7 @@ import { parseLanes } from './lanes.js';
 // Adres silnika jest w config.js: docelowo własny serwer (Valhalla/OSRM).
 
 import { buildLine } from './geo.js';
-import { intoSuffix } from './speech-pl.js';
+import { intoSuffix, refAlong } from './speech-pl.js';
 
 const MOD_PL = {
   left: 'w lewo',
@@ -94,7 +94,7 @@ function instructFull(step) {
     case 'off ramp':
       return { text: `Zjedź ${dir}${toward}`.replace('  ', ' ').trim(), icon: iconFor(mod) };
     case 'fork':
-      if (mod === 'straight') return { text: `Jedź prosto${toward}`, icon: 'straight' };
+      if (mod === 'straight') { const via = refAlong(step.ref); return { text: via ? `Jedź dalej ${via}` : 'Jedź dalej prosto', icon: 'straight' }; }
       return { text: `Trzymaj się ${mod && mod.includes('left') ? 'lewej' : 'prawej'}${on || toward}`, icon: iconFor(mod) };
     case 'end of road':
       return { text: `Na końcu drogi skręć ${dir}${on}`, icon: iconFor(mod) };

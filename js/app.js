@@ -9,7 +9,7 @@ import { explainRoute } from './explain.js';
 import { TripRecorder, TRIP, speedStops, revealStops, replayFrames, drawPoster, fmtTripTime } from './trip.js';
 import { modeOf, DEFAULT_MODE, MODES } from './modes.js';
 import { Bloom } from './bloom.js';
-import { drivePath, parseAxes, pathAt, crossings, roadFill, speedSigns } from './snap.js';
+import { drivePath, parseAxes, pathAt, speedSigns } from './snap.js';
 import { CAMERA_PROFILES, QUALITY_PROFILES, CLOSE_CAM, RIBBON_WIDE, cameraProfile, qualityProfile, lerp, zoomForDistance, closeUntil } from './profiles.js';
 import { Compass } from './compass.js';
 import { buildRoadItems, unpackRoadPoints, RoadWatch, describe as describeRoad } from './roadwise.js';
@@ -167,7 +167,7 @@ function installLayers() {
   const add = (def) => { if (!map.getLayer(def.id)) map.addLayer(def, before); };
   if (CONFIG.cityBase && !map.getLayer('city3d')) {
     S.city = new City3D(map, { base: CONFIG.cityBase, night, soft: NEW, quality: NEW ? qualityProfile(settings.quality) : null, onCover: (on) => { S.cityCover = on; buildingLayers(); roadLabels(); } });
-    S.city.lite = !!(NEW && qualityProfile(settings.quality).lite); // tryb lekki dla słabych urządzeń
+    S.city.lite = true; // 0.34: bez własnego modelu miasta z BDOT; mapa i trasa z tych samych danych OSM, jak w Google Maps i Waze
     map.addLayer(S.city, map.getLayer('boundary') ? 'boundary' : undefined);
     if (NEW) map.addLayer(new CityGround(S.city), before);
     if (S.nav) { S.city.drive = true; cityRoute(); }
@@ -247,7 +247,7 @@ function paintRoute(consumed = 0) {
 
 /** Które budynki z mapy widać: przy modelu miasta żadne, w trybie lekkim pastelowe bryły, poza tym zwykłe z elewacjami. */
 function buildingLayers() {
-  const lite = !!(NEW && qualityProfile(settings.quality).lite); const own = S.cityCover === true;
+  const lite = !!NEW; const own = false; // 0.34: zawsze spokojne bryły z obrysów OSM (pastele jak w Google Maps), bez tekstur elewacji
   for (const id of ['building', 'building-3d', 'building-roof']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', own || lite ? 'none' : 'visible');
   if (map.getLayer('building-lite')) map.setLayoutProperty('building-lite', 'visibility', lite && !own ? 'visible' : 'none');
 }
@@ -258,7 +258,7 @@ function applyAtmosphere() {
     const at = S.pos || { lat: map.getCenter().lat, lng: map.getCenter().lng };
     const a = atmosphere(night, new Date(), at.lat, at.lng);
     // w trybie lekkim neutralne światło z boku: ściany od słońca jasne, z drugiej strony ciemniejsze, bez ciepłego zabarwienia
-    map.setLight(NEW && qualityProfile(settings.quality).lite && !night ? { anchor: 'map', color: '#ffffff', intensity: 0.42, position: [1.2, 200, 35] } : a.light);
+    map.setLight(NEW && !night ? { anchor: 'map', color: '#ffffff', intensity: 0.42, position: [1.2, 200, 35] } : a.light);
     if (map.setSky) map.setSky(a.sky);
   } catch { /* starsza przeglądarka bez nieba: mapa działa bez tego */ }
 }
@@ -771,23 +771,37 @@ function renderHazardMarkers(route) {
   clearMarkers();
   drawSections(route);
   if (!route || !route.hz) return;
-  const put = (id, el, lng, lat) => { S.markers.set(id, new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map)); };
+  const put = (id, el, lng, lat, at) => { const m = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map); m.at = at; S.markers.set(id, m); };
   for (const h of route.hz.cams) {
     const label = TYPES[h.type] ? TYPES[h.type].label : 'Ostrzeżenie';
-    if (h.type === 'camera') put(h.id, pinEl('camera', label, { limit: h.limit }), h.lng, h.lat);
-    else if (h.type === 'redlight') put(h.id, pinEl('redlight', label), h.lng, h.lat);
-    else if (h.type === 'section') put(h.id, pinEl('start', label, { limit: h.limit, tag: 'ODCINKOWY' }), h.lng, h.lat);
+    if (h.type === 'camera') put(h.id, pinEl('camera', label, { limit: h.limit }), h.lng, h.lat, h.along);
+    else if (h.type === 'redlight') put(h.id, pinEl('redlight', label), h.lng, h.lat, h.along);
+    else if (h.type === 'section') put(h.id, pinEl('start', label, { limit: h.limit, tag: 'ODCINKOWY' }), h.lng, h.lat, h.along);
     else {
       const el = document.createElement('div');
       el.className = `hzr ${h.type}`;
       el.innerHTML = icon[h.type] ? icon[h.type](22) : icon.warn(22);
       el.title = label;
-      S.markers.set(h.id, new maplibregl.Marker({ element: el }).setLngLat([h.lng, h.lat]).addTo(map));
+      const m = new maplibregl.Marker({ element: el }).setLngLat([h.lng, h.lat]).addTo(map); m.at = h.along; S.markers.set(h.id, m);
     }
   }
   for (const x of route.hz.secs) {
-    put(`${x.id}:s`, pinEl('start', `${TYPES.section.label}: początek`, { limit: x.limit, tag: 'START' }), x.start[0], x.start[1]);
-    put(`${x.id}:e`, pinEl('end', `${TYPES.section.label}: koniec`, { tag: 'KONIEC' }), x.end[0], x.end[1]);
+    put(`${x.id}:s`, pinEl('start', `${TYPES.section.label}: początek`, { limit: x.limit, tag: 'START' }), x.start[0], x.start[1], x.startAlong);
+    put(`${x.id}:e`, pinEl('end', `${TYPES.section.label}: koniec`, { tag: 'KONIEC' }), x.end[0], x.end[1], x.endAlong);
+  }
+  S.markersAlong = null;
+  markersNear();
+}
+
+/** W jeździe pokazujemy znacznik dopiero, gdy jest blisko przed autem (jak w Google Maps), a nie 20 km dalej na horyzoncie. */
+const MARK_AHEAD = 1200;
+function markersNear(along = S.nav ? S.nav.along || 0 : null) {
+  const drive = S.mode === 'nav' && along != null;
+  if (drive && S.markersAlong != null && Math.abs(along - S.markersAlong) < 25) return;
+  S.markersAlong = drive ? along : null;
+  for (const m of S.markers.values()) {
+    const on = !drive || m.at == null || (m.at - along > -40 && m.at - along < MARK_AHEAD);
+    const el = m.getElement(); if (el.hidden === on) el.hidden = !on;
   }
 }
 
@@ -830,21 +844,21 @@ function cityRoute(sFrom = S.pathWin && S.nav && S.pathWin.route === S.nav.route
   const inWin = (st) => st.at >= s0 && st.at <= endS;
   const lefts = steps.filter((st) => st.type === 'turn' && /left/.test(st.modifier || '') && inWin(st)).map((st) => st.at);
   const turns = steps.filter((st) => wantsArrow(st) && st.at > 0 && inWin(st)).map((st) => st.at);
-  const path = { ...drivePath(cc.map(([x, y]) => toMerc(x, y)), K, S.axes, { lefts: lefts.map((a) => a - s0), turns: turns.map((a) => a - s0) }), K };
+  const path = { ...drivePath(cc.map(([x, y]) => toMerc(x, y)), K, null), K }; // oś trasy OSM, ta sama co drogi na mapie
   if (s0) path.along = path.along.map((a) => a + s0);
-  path.fill = roadFill(path, K, S.axes);
+  path.fill = [];
   // poza oknem kamera jedzie po zwykłej linii trasy
   cam.path = (s) => (s >= s0 && s <= endS ? pathAt(path, s, fromMerc) : pointAt(line, s));
-  S.nav.cross = crossings(path, K, S.axes).map((q) => ({ ...q, point: fromMerc(q.x, q.y) }));
+  S.nav.cross = [];
   S.city.setRoute(path, turns);
   citySigns();
 }
 /** Znaki ograniczeń: po każdej nowej trasie i po dociągnięciu limitów. */
 function citySigns() {
   if (!NEW || !S.city || !S.city.path || !S.nav) return;
-  S.city.setSigns(speedSigns(S.city.path, S.nav.route.limits, S.axes));
+  S.city.setSigns(speedSigns(S.city.path, S.nav.route.limits, null));
 }
-if (NEW) loadAxes();
+// osie jezdni BDOT (axes.bin) nie są już pobierane: tor biegnie po trasie
 async function loadAxes() {
   try {
     const idx = await (await fetch(`${CONFIG.cityBase}index.json`)).json();
@@ -856,6 +870,7 @@ async function loadAxes() {
 }
 function setMode(m) {
   S.mode = m;
+  S.markersAlong = null; markersNear();
   show('search', m !== 'nav');
   show('hint', m === 'idle' && !S.dest);
   show('preview', m === 'preview');
@@ -1149,6 +1164,7 @@ function navTick(fix) {
 
   // Ostrzeżenia
   N.along = g.along;
+  markersNear(g.along);
   if (N.trip) N.trip.add(fix);
   const w = N.watch.update(g.along, speedMs, lim);
   showBanner(w, kmh, lim);
@@ -1824,7 +1840,7 @@ function applyProfiles() {
   if (!NEW) return;
   const q = qualityProfile(settings.quality);
   map.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
-  if (S.city) { const was = S.city.lite; S.city.lite = !!q.lite; if (q.lite && !was) for (const k of [...S.city.tiles.keys()]) S.city.drop(k); S.city.setQuality(q); }
+  if (S.city) S.city.setQuality(q);
   buildingLayers(); applyAtmosphere();
   if (nav3d) nav3d.setQuality(settings.quality);
   if (NEW && !nav3d) { if (!bloom && settings.quality === 'ultra') bloom = new Bloom(map); if (bloom) bloom.enable(settings.quality === 'ultra'); } // poświata tylko na Ultra

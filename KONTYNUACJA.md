@@ -262,3 +262,13 @@ Koniec pliku. Po przeczytaniu i uruchomieniu testów: napisz właścicielowi kr�
 - Awaria serwera/internetu albo blokada Microsoftu: aplikacja w tym samym zdaniu przechodzi na głos telefonu (po 3 błędach chmura wstrzymana na 60 s).
 - Odrzucone: Piper (gosia/darkman/mc_speech) brzmi jak lepsza Zosia; XTTS-v2, VoxPolska, Qwen3-TTS za wolne na VPS bez GPU (XTTS ma też licencję niekomercyjną).
 - Instalacja na serwerze: `server/install.sh` z `REF=<sha>` (doinstalowuje edge-tts).
+
+## 0.34.0 — jazda jak w Google Maps / Waze (17.12.2026)
+- Decyzja właściciela po symulacji (uskoki wstęgi, jazda po chodnikach, wysepki, znaczniki 20 km dalej): przebudowa w stylu Google/Waze.
+- Przyczyna: własny świat 3D z BDOT (jezdnie, krawężniki, malowane pasy) nie zgadzał się z trasą z OSM, a wstęga była przesuwana na pas bez danych o pasach (`laneOffset`).
+- Teraz: model miasta z BDOT wyłączony (`S.city.lite = true`, `axes.bin` nie jest pobierany). Mapa, drogi i trasa pochodzą z tych samych danych OSM. Wstęga leży na osi trasy (`drivePath(..., null)`, wygładzenie 3), bez przesuwania na pasy. Pasy ruchu tylko w banerze.
+- Znacznik, wstęga i pionowe groty na zakrętach zostają jak były (decyzja właściciela), mają tylko wskazywać właściwą drogę.
+- Budynki: zawsze spokojne bryły z obrysów OSM (`building-lite`), bez tekstur elewacji. Drogi bez tekstur `line-pattern` (rozciągały się w paski przy kamerze).
+- Znaczniki fotoradarów/odcinków w jeździe: widoczne tylko od 40 m za autem do 1200 m przed nim (`markersNear`).
+- Tekst: rozwidlenie prosto = „Jedź dalej drogą wojewódzką 809” / „Jedź dalej prosto” zamiast „Jedź prosto w drogę…”.
+- Test jezdni `road.py` (względem BDOT) nie ma już zastosowania.
