@@ -6,6 +6,7 @@ REPO=lewym90/nawigacja
 BASE=https://github.com/$REPO/releases/download/valhalla-pl
 D=/opt/valhalla/custom_files
 mkdir -p $D /tmp/vh && cd /tmp/vh
+want=$(curl -fsSL "$BASE/valhalla_tiles.sha256")
 if [ -n "$AUTO" ] && [ -f $D/valhalla_tiles.sha256 ] && [ "$(cat $D/valhalla_tiles.sha256)" = "$want" ]; then echo "Dane bez zmian, nic nie robię"; exit 0; fi
 echo "Pobieram listę plików…"
 curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/valhalla-pl" | python3 -c "
@@ -23,6 +24,8 @@ have=$(sha256sum valhalla_tiles.tar | cut -d' ' -f1)
 for f in valhalla.json admins.sqlite timezones.sqlite; do grep -qx "$f" files.txt && curl -fsSL -o "$D/$f" "$BASE/$f" || true; done
 mv -f valhalla_tiles.tar $D/valhalla_tiles.tar
 echo "$want" > $D/valhalla_tiles.sha256
+# plik ustawień z wydania może nie mieć pól wymaganych przez wersję Valhalli z obrazu: uzupełniamy domyślnymi
+curl -fsSL "https://raw.githubusercontent.com/$REPO/${REF:-main}/server/fix-valhalla-config.sh" | bash
 docker rm -f valhalla >/dev/null 2>&1 || true
 docker run -d --name valhalla --restart unless-stopped \
   -p 127.0.0.1:8002:8002 -v $D:/custom_files \
