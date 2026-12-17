@@ -130,6 +130,8 @@ export function buildStyle(mode, cfg, travel = 'auto') {
       { ...road('asphalt-major', ['motorway', 'trunk'], c.roadMajor, meters(1.1, 3.8, 18)), minzoom: 15 },
 
       { id: 'building', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13, maxzoom: 15.5, paint: { 'fill-color': c.building, 'fill-opacity': 0.9 } },
+      // bryły z teksturami elewacji tylko w starym wyglądzie (0.36: usunięty); teraz budynki rysuje „building-lite”
+      ...(cfg.newLook ? [] : [
       {
         id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14.5,
         paint: {
@@ -150,6 +152,7 @@ export function buildStyle(mode, cfg, travel = 'auto') {
           'fill-extrusion-vertical-gradient': false,
         },
       },
+      ]),
       // tryb „Lekka”: gładkie bryły w ciepłych pastelach (odcień zależny od budynku), bez tekstur; włącza je aplikacja
       {
         id: 'building-lite', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14, layout: { visibility: 'none' },

@@ -417,8 +417,12 @@ export class City3D {
     if (!(gl instanceof WebGL2RenderingContext)) return;
     this.headStyle = 'up'; this.sol = prog(gl, VS_SOL, FS_SOL); this.solU = prog(gl, VS_SOL, FS_UNDER); this.puckP = prog(gl, VS_PUCK, FS_PUCK); this.wall = prog(gl, VS_WALL, FS_WALL); this.roof = prog(gl, VS_ROOF, FS_ROOF); this.tree = prog(gl, VS_TREE, FS_TREE); if (this.soft) { this.road = prog(gl, VS_ROAD, FS_ROAD); this.mark = prog(gl, VS_MARK, FS_MARK); this.shq = prog(gl, VS_SHQ, FS_SHQ); this.curb = prog(gl, VS_CURB, FS_CURB); this.tsh = prog(gl, VS_TSH, FS_TSH);
       gl.bindAttribLocation(this.tsh, gl.getAttribLocation(this.tree, 'a_tree'), 'a_tree'); gl.linkProgram(this.tsh);
-      this.modelP = prog(gl, VS_MODEL, FS_MODEL); this.loadModels(); this.rib = prog(gl, VS_RIB, FS_RIB); this.dummy = gl.createVertexArray(); } 
-    fetch(`${this.base}index.json`).then((r) => r.json()).then((d) => {
+      this.modelP = prog(gl, VS_MODEL, FS_MODEL); if (!this.lite) this.loadModels(); this.rib = prog(gl, VS_RIB, FS_RIB); this.dummy = gl.createVertexArray(); } 
+    if (this.lite) { // 0.36: bez modelu miasta — pusty spis, bez tekstur miasta; zostają wstęga, groty i znacznik
+      this.grid = 1000; this.bld = new Set(); this.index = new Set(); this.treeIndex = new Set(); this.roadIndex = new Set(); this.shIndex = new Set(); this.box = [0, 0, 0, 0];
+      this.ready = true; this.texReady = 5; return;
+    }
+    fetch(`${this.base}index.json`).then((r) => r.json()).then((d) => { // 0.36: bez modelu miasta nie pobieramy jego spisu ani modeli
       this.grid = d.grid; this.bld = new Set(d.tiles.map((t) => `${t[0]}_${t[1]}`)); this.index = new Set(this.bld); this.treeIndex = new Set((d.trees || []).map((t) => `${t[0]}_${t[1]}`)); this.roadIndex = new Set((d.roads || []).map((t) => `${t[0]}_${t[1]}`)); this.shIndex = new Set((d.shadows || []).map((t) => `${t[0]}_${t[1]}`));
       for (const k of [...this.treeIndex, ...this.roadIndex, ...this.shIndex]) this.index.add(k);
       const xs = d.tiles.map((t) => t[0] * d.grid); const ys = d.tiles.map((t) => t[1] * d.grid);

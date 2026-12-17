@@ -109,8 +109,8 @@ function show(id, on) { $(id).hidden = !on; }
 let night = isNight(settings.theme);
 document.body.classList.toggle('day', !night);
 
-if (new URLSearchParams(location.search).has('nowy')) { settings.newLook = true; saveSettings(settings); }
-const NEW = !!settings.newLook;
+// 0.36: jeden wygląd — wstęga, znacznik, groty i kamery 3D (dawny „Nowy wygląd”); stary płaski wygląd usunięty
+const NEW = true;
 if (new URLSearchParams(location.search).has('three')) { settings.engine3 = true; saveSettings(settings); }
 // Silnik Three.js (próba): w jeździe całą scenę 3D rysuje nav3d.js, mapa daje tylko ziemię i kamerę
 const ENGINE3 = NEW && !!settings.engine3;
@@ -118,7 +118,7 @@ CONFIG.newLook = NEW;
 if (NEW) CONFIG.cityBase = CONFIG.cityBaseNew;
 // moduł wczytany przed mapą: zdarzenie „load” mapy nie może przyjść, zanim aplikacja zacznie go słuchać
 const Nav3DClass = ENGINE3 ? await import('./nav3d.js').then((m) => m.Nav3D).catch((e) => { console.warn('nav3d', e); return null; }) : null;
-await loadFacades(); // tekstury muszą być gotowe, zanim mapa zbuduje kafelki
+await loadFacades({ onlyGround: true }); // elewacje nie są już używane (budynki to gładkie bryły): czekamy tylko na trawę do nocnej mapy
 const map = new maplibregl.Map({
   container: 'map',
   style: buildStyle(night ? 'night' : 'day', CONFIG, S.travel),
@@ -651,6 +651,8 @@ function routeName(r, i) {
   // z ruchem najszybsza to ta z najkrótszym czasem, a nie pierwsza z silnika tras
   const best = S.routes.reduce((b, x, k) => ((x.traffic ? x.traffic.time : x.duration) < (S.routes[b].traffic ? S.routes[b].traffic.time : S.routes[b].duration) ? k : b), 0);
   if (i === best) return `Najszybsza${via ? ` · przez ${via}` : ''}`;
+  const shortest = S.routes.reduce((b2, x, k) => (x.distance < S.routes[b2].distance ? k : b2), 0);
+  if (i === shortest && S.routes[i].distance < S.routes[best].distance - 300) return `Najkrótsza${via ? ` · przez ${via}` : ''}`;
   return via ? `Alternatywa · przez ${via}` : `Alternatywa ${i}`;
 }
 
@@ -1015,7 +1017,7 @@ function camLoop(now) {
     }
   }
   if (S.mode !== 'nav' || !S.nav || !S.follow || document.hidden) { camLast = now; return; }
-  if (now - camLast < 30) return;
+  if (S.city && S.city.lite && settings.quality === 'lite' && now - camLast < 30) return; // ~33 kl./s tylko w „Lekkiej”; inaczej zgodnie z odświeżaniem ekranu
   const dt = Math.min(0.25, (now - camLast) / 1000) * (S.sim ? (S.simSpeedup || 1) : 1); camLast = now;
   if (map.isEasing()) { const c = map.getCenter(); cam.place({ center: [c.lng, c.lat], bearing: map.getBearing(), zoom: map.getZoom(), pitch: map.getPitch() }); return; }
   const p = cam.tick(dt);
@@ -1034,9 +1036,11 @@ function camLoop(now) {
   if (S.city) { S.city.carHd = NEW && S.nav ? p.bearing + p.carOffset : null; $('puck').classList.toggle('solid', S.city.carHd != null); }
   S.nav.cam = { c: [...p.center], hd: p.bearing, zoom: p.zoom };
   fitSky();
-  const x = (-p.bearing / 360) * ($('sky').clientHeight * SKY_RATIO); // panorama przesuwa się razem z kierunkiem jazdy
+  if (!skyH) skyH = $('sky').clientHeight; // wysokość nieba z pamięci: odczyt w każdej klatce wymuszał przeliczenie układu strony
+  const x = (-p.bearing / 360) * (skyH * SKY_RATIO); // panorama przesuwa się razem z kierunkiem jazdy
   if (skyX == null || Math.abs(x - skyX) > 0.3) { skyX = x; $('sky').style.backgroundPositionX = `${x.toFixed(1)}px`; }
 }
+let skyH = 0; window.addEventListener('resize', () => { skyH = 0; });
 requestAnimationFrame(camLoop);
 
 // Niebo i mgiełka muszą kończyć się dokładnie na horyzoncie mapy, także po zmianie pochylenia.
@@ -1044,8 +1048,8 @@ function fitSky() {
   if (!NEW) return;
   const h = window.innerHeight; const pad = camPadding(); const cy = pad.top + (h - pad.top - pad.bottom) / 2;
   const pitch = map.getPitch() * Math.PI / 180; const f = (h / 2) / Math.tan((NAV_FOV * Math.PI / 180) / 2);
-  const y = Math.max(40, cy - f * Math.tan(Math.PI / 2 - pitch));
-  document.documentElement.style.setProperty('--horizon', `${Math.round(y)}px`);
+  const y = Math.round(Math.max(40, cy - f * Math.tan(Math.PI / 2 - pitch)));
+  if (y !== fitSky.y) { fitSky.y = y; document.documentElement.style.setProperty('--horizon', `${y}px`); }
 }
 function camPitch() {
   if (!settings.tilt) return 0;
@@ -1123,7 +1127,7 @@ function navTick(fix) {
 
   // Karta manewru
   const nx = g.next;
-  $('m-arrow').innerHTML = arrow(nx.icon, 50);
+  if (N.arrowIcon !== nx.icon) { N.arrowIcon = nx.icon; $('m-arrow').innerHTML = arrow(nx.icon, 50); } // tylko przy zmianie manewru
   $('m-dist').textContent = nx.type === 'arrive' && g.distToNext < 30 ? 'Cel' : fmtDist(g.distToNext);
   $('m-text').textContent = nx.text.replace(/,? ?kierunek: [^.]+\.?$/, '');
   { // drogowskaz i pasy ruchu przed manewrem
@@ -1448,7 +1452,9 @@ async function reroute(fix) {
   voice.say('Przeliczam trasę', { prio: 3 });
   const dest = [S.dest.lng, S.dest.lat];
   const head = (f) => ((f.speed || 0) > 1.5 ? f.heading : null);
-  const fx = await Promise.race([fixEx([fix.lng, fix.lat], dest), new Promise((r) => setTimeout(() => r([]), 1500))]); // nie opóźniamy przeliczania
+  // poprawki z pamięci (pobrane przy liczeniu trasy do tego celu) — przeliczenie rusza od razu, bez czekania na sieć
+  const fx = fixMemo.to && fixMemo.to[0] === dest[0] && fixMemo.to[1] === dest[1] ? fixMemo.list : await Promise.race([fixEx([fix.lng, fix.lat], dest), new Promise((r) => setTimeout(() => r([]), 600))]);
+  fixEx([fix.lng, fix.lat], dest); // w tle odświeżamy pamięć
   try {
     const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], dest], { costing: travel().costing, alternatives: false, pref: S.pref, heading: head(fix), avoidMinor: false, fixExclude: fx });
     if (S.mode !== 'nav' || S.nav !== N) return;
@@ -1757,8 +1763,9 @@ async function goViaStation(st) {
 
 // ---------- Poprawki tras od kierowców ----------
 const fixMode = () => travel().costing || 'auto';
+const fixMemo = { to: null, list: [] };
 async function fixEx(from, to) {
-  try { return await fixStore.exclusionsFor(from, to, fixMode()); } catch { return []; }
+  try { const list = await fixStore.exclusionsFor(from, to, fixMode()); fixMemo.to = to; fixMemo.list = list; return list; } catch { return []; }
 }
 function fixesGeoJson(list) {
   return { type: 'FeatureCollection', features: list.map((f) => ({ type: 'Feature', properties: { kind: f.kind, own: f.own ? 1 : 0 }, geometry: { type: 'Point', coordinates: [f.lng, f.lat] } })) };

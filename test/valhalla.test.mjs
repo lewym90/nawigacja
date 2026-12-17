@@ -180,9 +180,9 @@ test('pieszo: wybiera drogę wejścia z najkrótszą trasą (nie tylko najbliżs
   const locateDest = [{ edges: [edge(9, 51.198350, 22.544300)] }];
   const calls = [];
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, o = {}) => {
     const u = new URL(url);
-    const body = JSON.parse(u.searchParams.get('json'));
+    const body = JSON.parse(o.body || u.searchParams.get('json'));
     calls.push([u.pathname.split('/').pop(), body]);
     const out = (j) => ({ ok: true, json: async () => j });
     if (u.pathname.endsWith('/locate')) return out(Math.abs(body.locations[0].lat - 51.19904) < 1e-6 ? locateOrigin : locateDest);
@@ -218,8 +218,8 @@ test('auto: bez doboru punktu wejścia (jedno zapytanie), z kierunkiem jazdy', a
   globalThis.fetch = async (url) => { paths.push(new URL(url).pathname.split('/').pop()); return { ok: true, json: async () => fixture }; };
   try {
     await fetchValhallaRoutes('https://x/valhalla', [[22.5, 51.2], [22.6, 51.3]], { costing: 'auto', heading: 90 });
-    // jedno zapytanie o trasę (bez locate/matrix) + kontrola rodzajów dróg; odpowiedź bez krawędzi nie psuje trasy
-    assert.deepEqual(paths, ['route', 'trace_attributes']);
+    // zapytanie o trasę (bez locate/matrix) + kontrola rodzajów dróg, potem 2 warianty do wyboru (najkrótsza, najszybsza)
+    assert.deepEqual(paths, ['route', 'trace_attributes', 'route', 'route']);
   } finally { globalThis.fetch = realFetch; }
 });
 
@@ -328,4 +328,20 @@ test('trasa z punktem pośrednim: jeden „cel”, długości się sumują, zawr
   assert.equal(steps.filter((s) => s.maneuver.type === 'arrive').length, 1);
   assert.equal(steps.filter((s) => s.maneuver.type === 'depart').length, 1);
   assert.ok(Math.abs(steps.reduce((a, s) => a + s.distance, 0) - 1000) < 1);
+});
+
+test('mergeDistinct: takie same trasy odpadają, różne zostają (do 3)', async () => {
+  const { mergeDistinct } = await import('../js/valhalla.js');
+  const line = (dy) => ({ geometry: { coordinates: Array.from({ length: 50 }, (_, i) => [22.5 + i * 0.002, 51.2 + dy]) } });
+  const a = line(0); const a2 = line(0.00001); const b = line(0.01); const c = line(0.02); const d = line(0.03);
+  const out = mergeDistinct([a, a2, b, c, d], 3);
+  assert.deepEqual(out, [a, b, c]);
+});
+
+test('pickChoices: dłuższa i wolniejsza odpada, chyba że brakuje wariantów i jest blisko', async () => {
+  const { pickChoices } = await import('../js/valhalla.js');
+  const r = (d, t) => ({ distance: d, duration: t });
+  const main = r(169, 115); const worse = r(172, 200); const shorter = r(160, 130); const near = r(171, 120);
+  assert.deepEqual(pickChoices([main, worse, shorter], 3), [main, shorter]);
+  assert.deepEqual(pickChoices([main, worse, shorter, near], 3), [main, shorter, near]);
 });

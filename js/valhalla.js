@@ -449,7 +449,9 @@ const angDiff = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
 export const RAMP = { chainM: 1500, maxTurn: 25, maxLenAddM: 300, maxTimeAddS: 90 };
 export function rampLoops(route) {
   const coords = route.geometry.coordinates; const steps = route.legs.flatMap((l) => l.steps); const out = [];
-  const idx = (loc) => { for (let k = 0; k < coords.length; k++) if (coords[k][0] === loc[0] && coords[k][1] === loc[1]) return k; return -1; };
+  // szukamy od poprzedniego manewru: na rondzie trasa przechodzi blisko tego samego punktu dwa razy
+  let hint = 0;
+  const idx = (loc, from = hint) => { for (let k = from; k < coords.length; k++) if (coords[k][0] === loc[0] && coords[k][1] === loc[1]) return k; return from > 0 ? idx(loc, 0) : -1; };
   const back = (k, m) => { let d = 0; let j = k; while (j > 0 && d < m) { d += distM(coords[j - 1], coords[j]); j--; } return j; };
   const fwd = (k, m) => { let d = 0; let j = k; while (j < coords.length - 1 && d < m) { d += distM(coords[j], coords[j + 1]); j++; } return j; };
   for (let i = 1; i < steps.length - 1; i++) {
@@ -457,29 +459,29 @@ export function rampLoops(route) {
     let j = i; let len = 0;
     while (j < steps.length - 1 && len + steps[j].distance <= RAMP.chainM && ['off ramp', 'fork', 'merge', 'on ramp'].includes(steps[j].maneuver.type)) { len += steps[j].distance; j++; }
     if (j === i) continue;
-    const a = idx(steps[i].maneuver.location); const b = idx(steps[j].maneuver.location); if (a < 1 || b <= a) continue;
+    const a = idx(steps[i].maneuver.location); if (a > 0) hint = a; const b = idx(steps[j].maneuver.location, Math.max(a, 0)); if (a < 1 || b <= a) continue;
     const before = bearingOf(coords[back(a, 100)], coords[a]); const after = bearingOf(coords[a], coords[fwd(b, 300)]); // kierunek całego zjazdu z łącznicami i kawałkiem dalej
     if (angDiff(before, after) > RAMP.maxTurn) continue; // zjazd w inną stronę: to prawdziwy manewr
-    const e = idx(steps[i + 1].maneuver.location); const p = midOf(coords, a, e > a ? e : b);
+    const e = idx(steps[i + 1].maneuver.location, a); const p = midOf(coords, a, e > a ? e : b);
     if (p) out.push(p);
   }
   // Ogólnie: kilka manewrów w ciągu 1,5 km, po których jedziemy dalej tą samą linią co przed nimi (ten sam kierunek,
   // do 40 m w bok od przedłużenia drogi). To objazd (zjazd i powrót, „ucho” przez boczną uliczkę) — próbujemy jechać prosto.
-  const M_LAT = 111320; const gen = [];
+  const M_LAT = 111320; const gen = []; hint = 0;
   for (let i = 1; i < steps.length - 2; i++) {
     const t = steps[i].maneuver.type; if (t === 'arrive' || t === 'depart') continue;
-    const a = idx(steps[i].maneuver.location); if (a < 1) continue;
+    const a = idx(steps[i].maneuver.location); if (a < 1) continue; hint = a;
     const pa = coords[a]; const pb0 = coords[back(a, 100)]; const before = bearingOf(pb0, pa);
     const ux = Math.sin(rad(before)); const uy = Math.cos(rad(before)); const mLng = M_LAT * Math.cos(rad(pa[1]));
     for (let j = i + 2; j < Math.min(steps.length, i + 6); j++) {
       if (steps[j].maneuver.type === 'arrive') break;
-      const b = idx(steps[j].maneuver.location); if (b <= a) continue;
+      const b = idx(steps[j].maneuver.location, a); if (b <= a) continue;
       let along = 0; for (let k = a; k < b; k++) along += distM(coords[k], coords[k + 1]); if (along > RAMP.chainM) break;
       const q = coords[fwd(b, 200)]; const dx = (q[0] - pa[0]) * mLng; const dy = (q[1] - pa[1]) * M_LAT;
       const ahead = dx * ux + dy * uy; const side = Math.abs(dx * uy - dy * ux);
       if (ahead < 150 || side > 40 || angDiff(before, bearingOf(pa, q)) > RAMP.maxTurn) continue;
       if (along - ahead < 25) continue; // prawie bez nadkładania drogi: to nie objazd
-      const e = idx(steps[i + 1].maneuver.location); const p = midOf(coords, a, e > a ? e : b);
+      const e = idx(steps[i + 1].maneuver.location, a); const p = midOf(coords, a, e > a ? e : b);
       if (p && !out.some((o) => distM(o, p) < 60) && !gen.some((o) => distM(o.p, p) < 60)) gen.push({ p, extra: along - ahead });
       break;
     }
@@ -509,15 +511,16 @@ export async function straightenRamps(route0, requestFn) {
 
 export async function fetchValhallaRoutes(base, points, { costing = 'auto', alternatives = true, heading = null, pref = DEFAULT_PREF, avoidMinor = true, timeoutMs = 9000, fixExclude = null } = {}) {
   const fixes = (fixExclude || []).slice(0, 30);
-  const get = async (hd, pts, exact, exclude = null) => {
+  const get = async (hd, pts, exact, exclude = null, alt = alternatives, pf = pref) => {
     // poprawki kierowców zawsze na początku listy (limit serwera 50 punktów), potem omijanie dróg polnych
     if (fixes.length) exclude = [...fixes, ...(exclude || [])].slice(0, 50);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const body = valhallaRequest(pts, { costing, alternatives, heading: hd, pref, exclude });
+      const body = valhallaRequest(pts, { costing, alternatives: alt, heading: hd, pref: pf, exclude });
       if (exact) body.locations.forEach((l) => { delete l.radius; });
-      const res = await fetch(`${base.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(body))}`, { signal: ctrl.signal });
+      // POST: przy 50 wykluczeniach adres GET robił się bardzo długi
+      const res = await fetch(`${base.replace(/\/$/, '')}/route`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
       if (!res.ok) throw new Error(`Valhalla: ${res.status}`);
       return valhallaToOsrm(await res.json());
     } finally {
@@ -544,12 +547,54 @@ export async function fetchValhallaRoutes(base, points, { costing = 'auto', alte
   }
   if (!first) first = await get(null, points, false);
   if (costing !== 'auto' || !first.routes.length) return first;
+  const alts0 = first.routes.slice(1); // alternatywy z pierwszego zapytania
+  // próby pośrednie bez alternatyw: algorytmy czytają tylko routes[0], a alternatywy kosztują czas serwera
   let rampEx = [];
-  { const r = await straightenRamps(first, (ex) => get(hd, points, false, ex)); first = r.osrm; rampEx = r.ex; }
-  if (!avoidMinor || points.length !== 2) return first;
-  try { // samochód: bez polnych i serwisowych dróg w środku trasy (nie może opóźnić ani zepsuć trasy pierwotnej)
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 9000);
-    try { return await avoidMinorRoads(base, first, (ex) => get(hd, points, false, [...rampEx, ...ex]), { signal: ctrl.signal }); } finally { clearTimeout(timer); }
-  } catch (e) { first.avoid = `błąd: ${e && e.message ? e.message : e}`; return first; }
+  { const r = await straightenRamps(first, (ex) => get(hd, points, false, ex, false)); first = r.osrm; rampEx = r.ex; }
+  if (avoidMinor && points.length === 2) {
+    try { // samochód: bez polnych i serwisowych dróg w środku trasy (nie może opóźnić ani zepsuć trasy pierwotnej)
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try { first = await avoidMinorRoads(base, first, (ex) => get(hd, points, false, [...rampEx, ...ex], false), { signal: ctrl.signal }); } finally { clearTimeout(timer); }
+    } catch (e) { first.avoid = `błąd: ${e && e.message ? e.message : e}`; }
+  }
+  if (!alternatives || points.length !== 2) return first;
+  // Zawsze do 3 tras do wyboru: obok alternatyw silnika liczymy wariant najkrótszy i najszybszy
+  // (np. krócej przez miasto, ale wolniej, albo dalej obwodnicą, ale szybciej).
+  const extra = await Promise.all(['short', 'fast'].filter((p) => p !== pref).map((p) => get(hd, points, false, rampEx.length ? rampEx : null, false, p).then((o) => o.routes[0]).catch(() => null)));
+  let pool = mergeDistinct([first.routes[0], ...first.routes.slice(1), ...alts0, ...extra.filter(Boolean)], 6);
+  first.routes = pickChoices(pool, 3);
+  if (first.routes.length < 3 && first.routes[0].distance > 3000) {
+    // za mało sensownych wariantów: zamykamy środek dotychczasowych tras (kilka punktów), żeby silnik szukał innym korytarzem
+    const along = (r, fr) => { const c = r.geometry.coordinates; return fr.map((f) => c[Math.min(c.length - 1, Math.round(f * (c.length - 1)))]); };
+    const asks = [along(first.routes[0], [0.3, 0.4, 0.5, 0.6, 0.7]), first.routes[1] ? [...along(first.routes[0], [0.4, 0.6]), ...along(first.routes[1], [0.4, 0.6])] : along(first.routes[0], [0.2, 0.35, 0.5, 0.65, 0.8])];
+    const more = await Promise.all(asks.map((ex) => get(hd, points, false, [...rampEx, ...ex], false).then((o) => o.routes[0]).catch(() => null)));
+    pool = mergeDistinct([...pool, ...more.filter(Boolean)], 8);
+    first.routes = pickChoices(pool, 3);
+  }
+  return first;
+}
+
+// Wybór do 3 tras: pierwsza zostaje, potem te, które są w czymś lepsze (krótsze albo szybsze od każdej innej).
+// Trasa dłuższa I wolniejsza od innej trafia na listę tylko, gdy brakuje wariantów i jest najwyżej 60% wolniejsza (najpierw najszybsze z nich).
+export function pickChoices(list, max = 3) {
+  if (list.length <= 1) return list;
+  const dominated = (r) => list.some((q) => q !== r && q.distance <= r.distance && q.duration <= r.duration && (q.distance < r.distance || q.duration < r.duration));
+  const fastest = Math.min(...list.map((r) => r.duration));
+  const good = list.slice(1).filter((r) => !dominated(r));
+  const fill = list.slice(1).filter((r) => dominated(r) && r.duration <= fastest * 1.6).sort((x, y) => x.duration - y.duration);
+  return [list[0], ...good, ...fill].slice(0, max);
+}
+
+// Trasy różniące się naprawdę: dwie trasy z co najmniej 85% wspólnych kratek ~150 m uznajemy za tę samą.
+export function mergeDistinct(list, max = 3) {
+  const cells = (r) => { const set = new Set(); for (const [x, y] of r.geometry.coordinates) set.add(`${Math.round(x / 0.002)}_${Math.round(y / 0.0014)}`); return set; };
+  const out = []; const sets = [];
+  for (const r of list) {
+    if (!r || out.length >= max) continue;
+    const c = cells(r);
+    const same = sets.some((o) => { let n = 0; for (const k of c) if (o.has(k)) n++; return n / Math.min(c.size, o.size) > 0.85; });
+    if (!same) { out.push(r); sets.push(c); }
+  }
+  return out;
 }

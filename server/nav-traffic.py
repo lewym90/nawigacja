@@ -2,7 +2,7 @@
 """Ruch drogowy dla nawigacji: pośrednik do TomTom Routing. Klucz zostaje na serwerze.
 POST /traffic/route {"points":[[lng,lat],...],"depart":"2026-11-05T07:30:00+01:00"|null,"client":"id"}
 Odpowiedź: czas z ruchem, czas bez ruchu, opóźnienie i odcinki korków w metrach od początku trasy.
-Krótka pamięć (120 s) dla tych samych zapytań i twardy limit miesięczny, żeby nie przekroczyć darmowej puli."""
+Krótka pamięć (240 s) dla tych samych zapytań i twardy limit miesięczny, żeby nie przekroczyć darmowej puli."""
 import hashlib, json, math, os, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -11,7 +11,7 @@ KEY = os.environ.get('TOMTOM_KEY', '')
 STATE = os.environ.get('NAV_TRAFFIC_STATE', '/var/lib/nav-traffic/usage.json')
 MONTH_MAX = int(os.environ.get('NAV_TRAFFIC_MONTH_MAX', '18000'))
 CLIENT_DAY = 600
-TTL = 120
+TTL = 240  # 0.36: dłuższa pamięć, żeby darmowa pula TomTom starczyła z zapasem
 MAX_POINTS = 200
 BBOX = (13.8, 48.8, 24.4, 55.1)  # Polska z zapasem
 lock = threading.Lock()

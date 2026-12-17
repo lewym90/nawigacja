@@ -2,7 +2,7 @@ name: Dane tras (Valhalla, Polska)
 on:
   workflow_dispatch:
   schedule:
-    - cron: '41 2 1 * *'   # raz w miesiącu, 1. dnia o 2:41 UTC
+    - cron: '41 2 * * 0'   # co tydzień, w niedzielę o 2:41 UTC (nowe ronda i odcinki szybciej w trasach)
 permissions:
   contents: write
 jobs:

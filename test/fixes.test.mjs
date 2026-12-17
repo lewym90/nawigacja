@@ -81,8 +81,8 @@ test('usuwanie własnej poprawki i stały identyfikator klienta', () => {
 test('fetchValhallaRoutes: poprawki trafiają do exclude_locations na początku listy', async () => {
   const bodies = [];
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    const u = new URL(url); bodies.push(JSON.parse(u.searchParams.get('json')));
+  globalThis.fetch = async (url, o = {}) => {
+    const u = new URL(url); bodies.push(JSON.parse(o.body || u.searchParams.get('json')));
     return { ok: true, status: 200, json: async () => ({ trip: { status: 0, legs: [], locations: [], summary: { length: 1, time: 1 } } }) };
   };
   try { await fetchValhallaRoutes('https://v/valhalla', [A, B], { avoidMinor: false, fixExclude: [[22.7, 51.25], [22.71, 51.26]] }); } catch { /* odpowiedź atrapy nie ma geometrii */ }

@@ -19,14 +19,14 @@ function load(url) {
 }
 
 /** Pobiera tekstury obu motywów. Brak pliku nie blokuje mapy: budynek dostanie zapasowy tynk. */
-export async function loadFacades() {
+export async function loadFacades({ onlyGround = false } = {}) {
   const jobs = [];
-  for (const [kind, n] of Object.entries(FACADE_KINDS)) {
+  if (!onlyGround) for (const [kind, n] of Object.entries(FACADE_KINDS)) {
     for (let i = 0; i < n; i++) {
       for (const t of ['day', 'night']) jobs.push(load(`./icons/fa/${kind}-${i}-${t}.webp`).then((im) => { cache[`${kind}-${i}-${t}`] = im; }));
     }
   }
-  for (const n of ['grass', 'pave', 'asphalt']) jobs.push(load(`./icons/tx-${n}.webp`).then((im) => { cache[`tx-${n}`] = im; }));
+  if (!onlyGround) for (const n of ['grass', 'pave', 'asphalt']) jobs.push(load(`./icons/tx-${n}.webp`).then((im) => { cache[`tx-${n}`] = im; }));
   jobs.push(load('./icons/tx2-grass.webp').then((im) => { cache['tx2-grass'] = im; })); // trawa właściciela do nowego wyglądu
   await Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 4000))]);
 }
