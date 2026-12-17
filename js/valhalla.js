@@ -439,6 +439,42 @@ export async function avoidMinorRoads(base, osrm, requestFn, { signal } = {}) {
   return best;
 }
 
+// ---------- Zjazd i powrót na tę samą drogę ----------
+// Valhalla potrafi zjechać z głównej jezdni na łącznice węzła i wrócić na nią kilkaset metrów dalej, bo omija w ten
+// sposób światła (np. Al. Solidarności w Lublinie: zjazd „Czuby/LSM” i powrót na 809 przed S17). Kierowca jedzie
+// prosto. Szukamy zjazdu, po którym w ciągu 1,5 km same łącznice kończą się w tym samym kierunku, i liczymy trasę
+// jeszcze raz bez tego zjazdu. Nową bierzemy, gdy nie jest dłuższa o więcej niż 300 m ani wolniejsza o ponad 90 s.
+const bearingOf = (a, b) => { const y = Math.sin(rad(b[0] - a[0])) * Math.cos(rad(b[1])); const x = Math.cos(rad(a[1])) * Math.sin(rad(b[1])) - Math.sin(rad(a[1])) * Math.cos(rad(b[1])) * Math.cos(rad(b[0] - a[0])); return (Math.atan2(y, x) * 180) / Math.PI; };
+const angDiff = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+export const RAMP = { chainM: 1500, maxTurn: 25, maxLenAddM: 300, maxTimeAddS: 90 };
+export function rampLoops(route) {
+  const coords = route.geometry.coordinates; const steps = route.legs.flatMap((l) => l.steps); const out = [];
+  const idx = (loc) => { for (let k = 0; k < coords.length; k++) if (coords[k][0] === loc[0] && coords[k][1] === loc[1]) return k; return -1; };
+  const back = (k, m) => { let d = 0; let j = k; while (j > 0 && d < m) { d += distM(coords[j - 1], coords[j]); j--; } return j; };
+  const fwd = (k, m) => { let d = 0; let j = k; while (j < coords.length - 1 && d < m) { d += distM(coords[j], coords[j + 1]); j++; } return j; };
+  for (let i = 1; i < steps.length - 1; i++) {
+    if (steps[i].maneuver.type !== 'off ramp') continue;
+    let j = i; let len = 0;
+    while (j < steps.length - 1 && len + steps[j].distance <= RAMP.chainM && ['off ramp', 'fork', 'merge', 'on ramp'].includes(steps[j].maneuver.type)) { len += steps[j].distance; j++; }
+    if (j === i) continue;
+    const a = idx(steps[i].maneuver.location); const b = idx(steps[j].maneuver.location); if (a < 1 || b <= a) continue;
+    const before = bearingOf(coords[back(a, 100)], coords[a]); const after = bearingOf(coords[a], coords[fwd(b, 300)]); // kierunek całego zjazdu z łącznicami i kawałkiem dalej
+    if (angDiff(before, after) > RAMP.maxTurn) continue; // zjazd w inną stronę: to prawdziwy manewr
+    const e = idx(steps[i + 1].maneuver.location); const p = midOf(coords, a, e > a ? e : b);
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+export async function straightenRamps(route0, requestFn) {
+  const pts = rampLoops(route0.routes[0]); if (!pts.length) return { osrm: route0, ex: [] };
+  let cand; try { cand = await requestFn(pts); } catch { return { osrm: route0, ex: [] }; }
+  const a = route0.routes[0]; const b = cand.routes && cand.routes[0];
+  if (!b || b.distance > a.distance + RAMP.maxLenAddM || b.duration > a.duration + RAMP.maxTimeAddS) return { osrm: route0, ex: [] };
+  cand.ramps = `prosto zamiast łącznic: ${pts.length}`;
+  return { osrm: cand, ex: pts };
+}
+
 export async function fetchValhallaRoutes(base, points, { costing = 'auto', alternatives = true, heading = null, pref = DEFAULT_PREF, avoidMinor = true, timeoutMs = 9000, fixExclude = null } = {}) {
   const fixes = (fixExclude || []).slice(0, 30);
   const get = async (hd, pts, exact, exclude = null) => {
@@ -475,10 +511,13 @@ export async function fetchValhallaRoutes(base, points, { costing = 'auto', alte
     try { first = await get(heading, points, false); hd = heading; } catch { /* bez kierunku */ }
   }
   if (!first) first = await get(null, points, false);
-  if (costing !== 'auto' || !avoidMinor || points.length !== 2 || !first.routes.length) return first;
+  if (costing !== 'auto' || !first.routes.length) return first;
+  let rampEx = [];
+  { const r = await straightenRamps(first, (ex) => get(hd, points, false, ex)); first = r.osrm; rampEx = r.ex; }
+  if (!avoidMinor || points.length !== 2) return first;
   try { // samochód: bez polnych i serwisowych dróg w środku trasy (nie może opóźnić ani zepsuć trasy pierwotnej)
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 9000);
-    try { return await avoidMinorRoads(base, first, (ex) => get(hd, points, false, ex), { signal: ctrl.signal }); } finally { clearTimeout(timer); }
+    try { return await avoidMinorRoads(base, first, (ex) => get(hd, points, false, [...rampEx, ...ex]), { signal: ctrl.signal }); } finally { clearTimeout(timer); }
   } catch (e) { first.avoid = `błąd: ${e && e.message ? e.message : e}`; return first; }
 }
