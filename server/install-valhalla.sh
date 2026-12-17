@@ -6,6 +6,7 @@ REPO=lewym90/nawigacja
 BASE=https://github.com/$REPO/releases/download/valhalla-pl
 D=/opt/valhalla/custom_files
 mkdir -p $D /tmp/vh && cd /tmp/vh
+if [ -n "$AUTO" ] && [ -f $D/valhalla_tiles.sha256 ] && [ "$(cat $D/valhalla_tiles.sha256)" = "$want" ]; then echo "Dane bez zmian, nic nie robię"; exit 0; fi
 echo "Pobieram listę plików…"
 curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/valhalla-pl" | python3 -c "
 import json,sys
@@ -21,6 +22,7 @@ have=$(sha256sum valhalla_tiles.tar | cut -d' ' -f1)
 [ "$want" = "$have" ] || { echo "BŁĄD: suma kontrolna się nie zgadza"; exit 1; }
 for f in valhalla.json admins.sqlite timezones.sqlite; do grep -qx "$f" files.txt && curl -fsSL -o "$D/$f" "$BASE/$f" || true; done
 mv -f valhalla_tiles.tar $D/valhalla_tiles.tar
+echo "$want" > $D/valhalla_tiles.sha256
 docker rm -f valhalla >/dev/null 2>&1 || true
 docker run -d --name valhalla --restart unless-stopped \
   -p 127.0.0.1:8002:8002 -v $D:/custom_files \
