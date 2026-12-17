@@ -14,12 +14,13 @@ const PALETTE = {
     label: '#A9C2DA', labelMajor: '#F5FAFF', halo: '#071426', placeCity: '#F5FAFF', placeTown: '#C3D5E8',
   },
   // Dzień: zieleń, ciepły tynk i prawdziwy kolor asfaltu
+  // Dzień (0.35): spokojnie jak w Mapach Apple — ciepły beż terenu, białe drogi, ekspresówki lekko pomarańczowe, bez trawy i chodników
   day: {
-    bg: '#D5E0C8', land: '#DCE5CE', park: '#A9CF95', wood: '#8FBE7E', water: '#6FB1E3', waterLine: '#5BA3D9',
-    building: '#E8DCC8', buildingTop: '#CFC4B2', roofA: '#B8735C', roofB: '#9BA0A8', roofC: '#C08A70', industrial: '#DADBD4', hospital: '#EBDDE0', school: '#E6E4CC',
-    roadMinor: '#6E7681', roadMinorCase: '#C9CDC6', roadMid: '#646C78', roadMidCase: '#C2C6BF',
-    roadMain: '#5B636F', roadMainCase: '#BFC3BC', roadMajor: '#525A66', roadMajorCase: '#B8BCB5', roadLine: '#F5FAFF', roadEdge: '#C8CCCD', roadEdge: '#DDE3E6',
-    rail: '#8F96A0', path: '#C9CDC6', pathPed: '#6F7C94', steps: '#C47A1E', cycle: '#1E9E73', boundary: '#9AA6B5',
+    bg: '#EFEBE3', land: '#ECE7DE', park: '#D3E8C6', wood: '#CAE2BC', water: '#A7D3F2', waterLine: '#8EC3EA',
+    building: '#E6E1D8', buildingTop: '#F0ECE4', roofA: '#B8735C', roofB: '#9BA0A8', roofC: '#C08A70', industrial: '#E9E5E0', hospital: '#F0E4E4', school: '#EEE9DA',
+    roadMinor: '#FFFFFF', roadMinorCase: '#D2CABD', roadMid: '#FFFFFF', roadMidCase: '#D2CABD',
+    roadMain: '#FFFFFF', roadMainCase: '#D2CABD', roadMajor: '#FFE7B0', roadMajorCase: '#DDB571', roadLine: '#F5FAFF', roadEdge: '#D2CABD',
+    rail: '#C9C2B6', path: '#DDD6CA', pathPed: '#6F7C94', steps: '#C47A1E', cycle: '#1E9E73', boundary: '#9AA6B5',
     label: '#2A3648', labelMajor: '#111B28', halo: '#F5FAFF', placeCity: '#0B1F38', placeTown: '#26364E',
   },
 };
@@ -87,7 +88,7 @@ export function buildStyle(mode, cfg, travel = 'auto') {
     version: 8,
     name: `nav-${mode}`,
     glyphs: cfg.glyphsUrl,
-    sources: { omt: { type: 'vector', url: cfg.tilesUrl }, ...(cfg.newLook ? { ground: { type: 'geojson', data: `${cfg.cityBaseNew}ground.json`, tolerance: 0.2, buffer: 8 } } : {}) },
+    sources: { omt: { type: 'vector', url: cfg.tilesUrl }, ...(cfg.newLook && mode === 'night' ? { ground: { type: 'geojson', data: `${cfg.cityBaseNew}ground.json`, tolerance: 0.2, buffer: 8 } } : {}) },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': c.bg } },
       { id: 'landcover-wood', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['wood', 'forest']]], paint: { 'fill-color': c.wood } },
@@ -97,7 +98,7 @@ export function buildStyle(mode, cfg, travel = 'auto') {
       { id: 'landuse-school', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: ['in', ['get', 'class'], ['literal', ['school', 'university', 'kindergarten']]], paint: { 'fill-color': c.school } },
       { id: 'landuse-hosp', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: ['==', ['get', 'class'], 'hospital'], paint: { 'fill-color': c.hospital } },
       { id: 'park', type: 'fill', source: 'omt', 'source-layer': 'park', paint: { 'fill-color': c.park } },
-      ...(cfg.newLook ? groundNew(mode) : [
+      ...(mode !== 'night' ? [] : cfg.newLook ? groundNew(mode) : [
         { id: 'ground-land', type: 'background', minzoom: 14, paint: { 'background-pattern': 'tx-grass' } },
         { id: 'ground-paved', type: 'fill', source: 'omt', 'source-layer': 'landuse', minzoom: 14, filter: ['in', ['get', 'class'], ['literal', ['industrial', 'commercial', 'retail', 'school', 'university', 'hospital']]], paint: { 'fill-pattern': 'tx-pave' } },
       ]),
@@ -114,15 +115,15 @@ export function buildStyle(mode, cfg, travel = 'auto') {
       road('main', ['primary'], c.roadMain, meters(0.8, 3.2, 12)),
       road('major-case', ['motorway', 'trunk'], c.roadMajorCase, meters(1.4, 5.2, 20)),
       road('major', ['motorway', 'trunk'], c.roadMajor, meters(1.1, 3.8, 18)),
-      ...(cfg.newLook ? [
+      ...(mode !== 'night' ? [] : cfg.newLook ? [
         { ...road('sidewalk', ['minor'], c.roadMinorCase, meters(0.3, 2.4, 11)), minzoom: 15 },
         { ...road('sidewalk-mid', ['tertiary', 'secondary'], c.roadMinorCase, meters(0.3, 2.4, 15)), minzoom: 15 },
         { ...road('sidewalk-main', ['primary'], c.roadMinorCase, meters(0.3, 2.4, 18)), minzoom: 15 },
       ] : [{ ...road('sidewalk', ['minor', 'tertiary', 'secondary', 'primary'], c.roadMinorCase, meters(0.3, 2.4, 13)), minzoom: 15 }]),
-      { ...road('road-edge-minor', ['minor', 'service'], c.roadEdge, meters(0.3, 2.4, cfg.newLook ? 6.5 : 7)), minzoom: 15 },
-      { ...road('road-edge-mid', ['tertiary', 'secondary'], c.roadEdge, meters(0.5, 3.2, cfg.newLook ? 9.6 : 10.2)), minzoom: 15 },
-      { ...road('road-edge-main', ['primary'], c.roadEdge, meters(1, 4, cfg.newLook ? 12.6 : 13.2)), minzoom: 15 },
-      { ...road('road-edge-major', ['motorway', 'trunk'], c.roadEdge, meters(1.3, 4.6, cfg.newLook ? 18.6 : 19.2)), minzoom: 15 },
+      ...(mode !== 'night' ? [] : [{ ...road('road-edge-minor', ['minor', 'service'], c.roadEdge, meters(0.3, 2.4, cfg.newLook ? 6.5 : 7)), minzoom: 15 }]),
+      ...(mode !== 'night' ? [] : [{ ...road('road-edge-mid', ['tertiary', 'secondary'], c.roadEdge, meters(0.5, 3.2, cfg.newLook ? 9.6 : 10.2)), minzoom: 15 }]),
+      ...(mode !== 'night' ? [] : [{ ...road('road-edge-main', ['primary'], c.roadEdge, meters(1, 4, cfg.newLook ? 12.6 : 13.2)), minzoom: 15 }]),
+      ...(mode !== 'night' ? [] : [{ ...road('road-edge-major', ['motorway', 'trunk'], c.roadEdge, meters(1.3, 4.6, cfg.newLook ? 18.6 : 19.2)), minzoom: 15 }]),
       { ...road('asphalt-minor', ['minor', 'service'], c.roadMinor, meters(0.2, 1.6, 6)), minzoom: 15 },
       { ...road('asphalt-mid', ['tertiary', 'secondary'], c.roadMid, meters(0.4, 2.6, 9)), minzoom: 15 },
       { ...road('asphalt-main', ['primary'], c.roadMain, meters(0.8, 3.2, 12)), minzoom: 15 },
@@ -153,11 +154,11 @@ export function buildStyle(mode, cfg, travel = 'auto') {
       {
         id: 'building-lite', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14, layout: { visibility: 'none' },
         paint: {
-          'fill-extrusion-color': ['match', ['%', ['round', ['*', ['+', H, ['coalesce', ['get', 'render_min_height'], 0]], 13]], 5],
-            0, mode === 'night' ? '#2a3446' : '#efe7da', 1, mode === 'night' ? '#283040' : '#e6e4df', 2, mode === 'night' ? '#30343f' : '#f1e2d6',
-            3, mode === 'night' ? '#263245' : '#e2e6ea', mode === 'night' ? '#2c3240' : '#ece6dc'],
+          'fill-extrusion-color': mode === 'night' ? ['match', ['%', ['round', ['*', ['+', H, ['coalesce', ['get', 'render_min_height'], 0]], 13]], 5],
+            0, '#2a3446', 1, '#283040', 2, '#30343f', 3, '#263245', '#2c3240']
+            : ['interpolate', ['linear'], H, 0, '#E6E1D8', 40, '#F0ECE4'], // dzień: jeden spokojny beż, wyższe jaśniejsze
           'fill-extrusion-height': H, 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': 0.96, 'fill-extrusion-vertical-gradient': true,
+          'fill-extrusion-opacity': mode === 'night' ? 0.96 : 0.92, 'fill-extrusion-vertical-gradient': mode === 'night',
         },
       },
       { id: 'boundary', type: 'line', source: 'omt', 'source-layer': 'boundary', filter: ['<=', ['get', 'admin_level'], 4], paint: { 'line-color': c.boundary, 'line-width': 0.8, 'line-dasharray': [4, 3] } },
