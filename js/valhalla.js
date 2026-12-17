@@ -219,7 +219,8 @@ export function valhallaRequest(points, { costing = 'auto', alternatives = true,
   const locations = points.map(([lon, lat]) => ({ lat, lon, radius: R }));
   if (heading != null && isFinite(heading)) { locations[0].heading = Math.round(((heading % 360) + 360) % 360); locations[0].heading_tolerance = 60; }
   let opts = COSTING_OPTIONS[costing];
-  if (costing === 'auto') opts = { auto: { use_distance: (ROUTE_PREFS[pref] || ROUTE_PREFS[DEFAULT_PREF]).useDistance } };
+  // maneuver_penalty 20 s (domyślnie 5): bez tego Valhalla wybierała jezdnię zbiorczą przez węzeł (dwa razy ustąp pierwszeństwa) zamiast głównej jezdni na wprost
+  if (costing === 'auto') opts = { auto: { use_distance: (ROUTE_PREFS[pref] || ROUTE_PREFS[DEFAULT_PREF]).useDistance, maneuver_penalty: 20 } };
   return {
     locations,
     costing,

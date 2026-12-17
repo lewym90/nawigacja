@@ -131,7 +131,7 @@ export function unpackRoadPoints(packed) {
  * Punkty leżące przy trasie (maxOff m od linii) z położeniem wzdłuż trasy. Siatka segmentów zamiast pełnego
  * przeszukiwania: trasa 300 km i dziesiątki tysięcy punktów liczą się w ułamku sekundy.
  */
-export function pointsOnRoute(points, line, maxOff = 25, kindOff = { school: 45 }) {
+export function pointsOnRoute(points, line, maxOff = 25, kindOff = { school: 45, bump: 6, rail: 15 }) { // próg leży na samej drodze: 6 m, inaczej łapały się progi z równoległych uliczek i parkingów
   if (!points || !points.length || !line || line.coords.length < 2) return [];
   const CELL = 0.002;
   const key = (lng, lat) => `${Math.floor(lng / CELL)}:${Math.floor(lat / CELL)}`;

@@ -1227,7 +1227,18 @@ function drawAhead(N, along) {
 
 // Nazwa ulicy stoi nad miejscem skrętu, żeby od razu było wiadomo, w którą przecznicę wjechać.
 let chipMarker = null; let chipKey = null; const crossMarkers = new Map();
-const shortStreet = (n) => { const w = n.split(' '); return w.length > 2 && !/\d$/.test(n) ? w[w.length - 1] : n; };
+/** Nazwa na tabliczce przy skręcie: bez „Aleja/ulica/plac”, imion i tytułów, ale nigdy samo ostatnie słowo („Polskich”). */
+const STREET_PREFIX = /^(aleja|al\.|ulica|ul\.|plac|pl\.|rondo|osiedle|os\.|most)\s+/i;
+const TITLES = /^(księdza|ks\.|prezydenta|generała|gen\.|marszałka|świętego|św\.|biskupa|kardynała|profesora|prof\.|doktora|dr|majora|pułkownika|płk\.|kapitana|porucznika|hetmana|króla|królowej)\s+/i;
+function shortStreet(n) {
+  let t = String(n || '').trim(); if (/\d$/.test(t) && t.length < 12) return t;
+  t = t.replace(STREET_PREFIX, '').replace(TITLES, '');
+  const w = t.split(' ');
+  // „Władysława Kunickiego” -> „Kunickiego”, „Gabriela Narutowicza” -> „Narutowicza”: imię (dopełniacz na -a/-ego) przed nazwiskiem
+  if (w.length === 2 && /^[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż]+(a|ego)$/.test(w[0]) && !/(ych|ich)$/.test(w[1])) return w[1];
+  if (w.length >= 3 && /^[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż]+(a|ego)$/.test(w[0]) && w.slice(1).every((x) => /^[A-ZĄĆĘŁŃÓŚŹŻ]/.test(x))) return w.slice(1).join(' ');
+  return t;
+}
 function turnChip(N, nx, g) {
   cam.turnAt = nx && wantsArrow(nx) ? nx.at : null;
   const name = nx && wantsArrow(nx) && g.distToNext < 500 && g.distToNext > 8 ? nx.name || nx.ref : null;
