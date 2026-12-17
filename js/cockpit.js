@@ -166,6 +166,7 @@ export function wantsArrow(step) {
   if (m === 'straight' || !m && !/roundabout|rotary/.test(t)) return false;
   if (/^exit (roundabout|rotary)$/.test(t)) return false;
   if (['fork', 'merge', 'on ramp', 'off ramp'].includes(t) && /^slight/.test(m)) return false;
+  if (['fork', 'merge', 'on ramp', 'off ramp'].includes(t) && step.angle != null && Math.abs(step.angle) < 30) return false; // zjazd pod małym kątem (wg geometrii)
   return true;
 }
 

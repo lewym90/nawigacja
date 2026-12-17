@@ -2,7 +2,7 @@ import { parseLanes } from './lanes.js';
 // Trasy: klient silnika zgodnego z API OSRM + polskie instrukcje skrętów.
 // Adres silnika jest w config.js: docelowo własny serwer (Valhalla/OSRM).
 
-import { buildLine } from './geo.js';
+import { buildLine, pointAt } from './geo.js';
 import { intoSuffix, refAlong } from './speech-pl.js';
 
 const MOD_PL = {
@@ -201,6 +201,13 @@ export function parseRoute(r, index = 0) {
       });
       acc += st.distance;
     }
+  }
+  // Rzeczywisty kąt manewru z geometrii (kierunek 30 m przed i 40 m za punktem): zjazd „w prawo” pod małym kątem to nie skręt.
+  const brg = (p, q) => { const y = Math.sin((q[0] - p[0]) * Math.PI / 180) * Math.cos(q[1] * Math.PI / 180); const x = Math.cos(p[1] * Math.PI / 180) * Math.sin(q[1] * Math.PI / 180) - Math.sin(p[1] * Math.PI / 180) * Math.cos(q[1] * Math.PI / 180) * Math.cos((q[0] - p[0]) * Math.PI / 180); return Math.atan2(y, x) * 180 / Math.PI; };
+  for (const st of steps) {
+    if (!(st.at > 30) || st.at + 40 > line.total) continue;
+    const p0 = pointAt(line, st.at - 30).point; const p1 = pointAt(line, st.at).point; const p2 = pointAt(line, st.at + 40).point;
+    st.angle = Math.round((((brg(p1, p2) - brg(p0, p1)) % 360) + 540) % 360 - 180);
   }
   // Limity prędkości z adnotacji (jeśli silnik je zwraca): lista odcinków.
   const limits = [];

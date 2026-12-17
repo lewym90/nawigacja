@@ -467,12 +467,16 @@ export function rampLoops(route) {
 }
 
 export async function straightenRamps(route0, requestFn) {
-  const pts = rampLoops(route0.routes[0]); if (!pts.length) return { osrm: route0, ex: [] };
-  let cand; try { cand = await requestFn(pts); } catch { return { osrm: route0, ex: [] }; }
-  const a = route0.routes[0]; const b = cand.routes && cand.routes[0];
-  if (!b || b.distance > a.distance + RAMP.maxLenAddM || b.duration > a.duration + RAMP.maxTimeAddS) return { osrm: route0, ex: [] };
-  cand.ramps = `prosto zamiast łącznic: ${pts.length}`;
-  return { osrm: cand, ex: pts };
+  // każdy podejrzany zjazd osobno: wykluczenie naraz także prawdziwych zjazdów (np. w Warszawie) psuło całą trasę i nic nie prostowało
+  const pts = rampLoops(route0.routes[0]).slice(0, 4); let cur = route0; const ex = [];
+  for (const p of pts) {
+    let cand; try { cand = await requestFn([...ex, p]); } catch { continue; }
+    const a = cur.routes[0]; const b = cand.routes && cand.routes[0];
+    if (!b || b.distance > a.distance + RAMP.maxLenAddM || b.duration > a.duration + RAMP.maxTimeAddS) continue;
+    ex.push(p); cur = cand;
+  }
+  if (ex.length) cur.ramps = `prosto zamiast łącznic: ${ex.length}`;
+  return { osrm: cur, ex };
 }
 
 export async function fetchValhallaRoutes(base, points, { costing = 'auto', alternatives = true, heading = null, pref = DEFAULT_PREF, avoidMinor = true, timeoutMs = 9000, fixExclude = null } = {}) {
