@@ -30,8 +30,8 @@ for n in sorted(names):
     if not isinstance(v, dict):
         sl[n] = {**gen, **auto}; added.append(n)
     else:
-        for k, d in gen.items():
-            if k not in v and k in ('max_distance', 'max_locations', 'max_matrix_distance'):
+        for k, d in {**gen, **auto}.items():
+            if k not in v:
                 v[k] = auto.get(k, d); added.append(f'{n}.{k}')
 json.dump(c, open(out, 'w'), indent=2)
 print('valhalla.json uzupełniony', ('dodane: ' + ', '.join(added)) if added else '')
