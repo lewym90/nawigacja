@@ -8,5 +8,5 @@ curl -fsSL "https://raw.githubusercontent.com/lewym90/nawigacja/$REF/server/inst
 chmod +x /opt/valhalla/update.sh
 echo '20 4 * * 1 root AUTO=1 /opt/valhalla/update.sh >> /var/log/nav-valhalla-update.log 2>&1' > /etc/cron.d/nav-valhalla
 chmod 644 /etc/cron.d/nav-valhalla
-echo "Gotowe: comiesięczna aktualizacja ustawiona. Teraz pierwsza aktualizacja (kilka minut):"
+echo "Gotowe: cotygodniowa aktualizacja ustawiona (poniedziałek 4:20). Teraz pierwsza aktualizacja (kilka minut):"
 /opt/valhalla/update.sh
