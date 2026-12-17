@@ -72,6 +72,8 @@ export function parseOverpass(json) {
     const t = e.tags;
     const isCam = t.highway === 'speed_camera' || /maxspeed|average_speed|traffic_signals/.test(t.enforcement || '');
     if (!isCam) continue;
+    // zdjęte lub nieczynne urządzenie (disused:/removed:/abandoned:… albo operational_status=no) nie ostrzega
+    if (Object.keys(t).some((k) => /^(disused|removed|abandoned|demolished|was|razed):/.test(k)) || /^(no|disused)$/.test(t.operational_status || '')) continue;
     const dirNum = t.direction != null && /^\d+(\.\d+)?$/.test(t.direction) ? parseFloat(t.direction) : null;
     cameras.push({
       id: `osm:n${e.id}`,

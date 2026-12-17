@@ -210,3 +210,11 @@ test('mergeSources: odcinek z GITD i OSM z końcami 300 m od siebie liczy się r
   assert.equal(m.sections.length, 1);
   assert.equal(m.sections[0].limit, 90);
 });
+
+test('parseOverpass: zdjęty fotoradar (disused:highway) nie trafia do listy', () => {
+  const r = parseOverpass({ elements: [
+    { type: 'node', id: 1, lat: 52, lon: 21, tags: { 'disused:highway': 'speed_camera', enforcement: 'maxspeed', maxspeed: '50' } },
+    { type: 'node', id: 2, lat: 52.1, lon: 21, tags: { highway: 'speed_camera', maxspeed: '50' } },
+  ] });
+  assert.deepEqual(r.cameras.map((c) => c.id), ['osm:n2']);
+});

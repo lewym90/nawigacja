@@ -41,7 +41,7 @@ export const CONFIG = {
   zoom: 12,
 };
 
-export const APP_VERSION = '0.32.1';
+export const APP_VERSION = '0.32.2';
 
 export const STORAGE = { settings: 'nav.settings', lastDest: 'nav.lastDest' };
 
