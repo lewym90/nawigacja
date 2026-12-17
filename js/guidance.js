@@ -124,7 +124,9 @@ export class Guidance {
     }
     const prevAt = idx > 0 ? steps[idx - 1].at : 0;
     const passedPrev = idx <= 1 || along - prevAt >= P.passedPrev; // nie nakładamy się na poprzedni komunikat
-    const text = () => (isLast ? `Za ${distWords(dist)} cel podróży` : `Za ${distWords(dist)} ${lower(step.text)}${chain(false)}`);
+    // zjazd bez nazwy ulicy: kierunek ze znaku, jak w innych nawigacjach („Za 500 metrów zjedź w prawo, kierunek Warszawa”); na ekranie jest osobna tabliczka
+    const sign = !isLast && step.toward && !step.name && /ramp|fork/.test(step.type || '') ? `, kierunek ${step.toward}` : '';
+    const text = () => (isLast ? `Za ${distWords(dist)} cel podróży` : `Za ${distWords(dist)} ${lower(step.text)}${sign}${chain(false)}`);
     if (!has('pre') && passedPrev && dist > nowDist + P.preMargin) {
       mark('pre');
       this.preFrom.set(idx, dist);

@@ -65,3 +65,14 @@ test('withPauses: oddech po odległości i kierunku, kropka na końcu', () => {
   assert.equal(withPauses('Skręć w lewo'), 'Skręć w lewo.');
   assert.equal(withPauses('Zwolnij. Fotoradar'), 'Zwolnij, Fotoradar.'.replace('Zwolnij, F', 'Zwolnij. F'));
 });
+
+test('biernik nazw ulic: rzeczowniki zostają, przymiotniki i „Stara Droga” się odmieniają', async () => {
+  const { intoSuffix } = await import('../js/speech-pl.js');
+  const cases = { Kapelanka: 'Kapelanka', Kalinowszczyzna: 'Kalinowszczyzna', Kamionka: 'Kamionka', Rzemieślnicza: 'Rzemieślniczą', Gęsia: 'Gęsią', Głęboka: 'Głęboką', 'Stara Droga': 'Starą Drogę', Graniczna: 'Graniczną', Mickiewicza: 'Mickiewicza', Krótka: 'Krótką', 'Josepha Conrada': 'Josepha Conrada', Polna: 'Polną', Długa: 'Długą', Tysiąclecia: 'Tysiąclecia', 'Zbigniewa Herberta': 'Zbigniewa Herberta', Gospodarcza: 'Gospodarczą', Żelazna: 'Żelazną', 'Nowa Wola': 'Nową Wolę' };
+  for (const [n, want] of Object.entries(cases)) assert.equal(intoSuffix(n, ''), ` w ulicę ${want}`);
+});
+
+test('węzeł: „na węzeł Łagiewnicki”', async () => {
+  const { intoSuffix } = await import('../js/speech-pl.js');
+  assert.equal(intoSuffix('Węzeł Łagiewnicki', ''), ' na węzeł Łagiewnicki');
+});

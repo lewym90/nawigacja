@@ -90,7 +90,8 @@ function instructFull(step) {
     case 'merge':
       return { text: `Włącz się do ruchu${toward}`, icon: 'merge' };
     case 'on ramp':
-      return { text: `Wjedź${on || ' na drogę'}`, icon: iconFor(mod) };
+      if (on) return { text: `Wjedź${on}`, icon: iconFor(mod) };
+      return { text: dir && dir !== 'prosto' ? `Skręć ${dir} na łącznicę` : 'Wjedź na łącznicę', icon: iconFor(mod) };
     case 'off ramp':
       return { text: `Zjedź ${dir}${toward}`.replace('  ', ' ').trim(), icon: iconFor(mod) };
     case 'fork':

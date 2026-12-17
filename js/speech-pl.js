@@ -94,6 +94,8 @@ const FEM_ADJ = new Set(['długa', 'szeroka', 'wąska', 'stara', 'cicha', 'wysok
   'przemysłowa', 'kolejowa', 'szkolna', 'parkowa', 'rzeczna', 'boczna', 'główna', 'prosta', 'kręta', 'pusta', 'jasna', 'ciemna', 'zimna', 'ciepła',
   'dobra', 'zła', 'lipowa', 'brzozowa', 'dębowa', 'sosnowa', 'akacjowa', 'jodłowa', 'świerkowa', 'wiśniowa', 'jabłoniowa', 'różana', 'tęczowa']);
 const VOWELS = 'aąeęioóuy';
+// rzeczowniki żeńskie, które w nazwach stoją po przymiotniku: „Stara Droga”, „Nowa Wola”, „Leśna Polana”
+const FEM_NOUNS = new Set(['droga', 'wola', 'polana', 'góra', 'dolina', 'łąka', 'ścieżka', 'aleja', 'grobla', 'dąbrowa', 'kolonia', 'strona', 'rzeka', 'struga', 'wieś', 'osada', 'brama', 'skarpa', 'puszcza']);
 const DIGRAPHS = ['cz', 'sz', 'ch', 'dz', 'rz', 'dż', 'dź', 'dż'];
 
 /** Czy słowo to przymiotnik rodzaju żeńskiego na „-a” (Krężnicka, Północna, Diamentowa). */
@@ -102,17 +104,14 @@ export function isFemAdjective(word) {
   if (!/a$/.test(w) || w.length < 4) return false;
   if (FEM_ADJ.has(w)) return true;
   if (/(sk|ck|dzk|zk)a$/.test(w)) return true; // Lubelska, Zemborzycka, Gdańska
+  if (/(nk|łk|wk|szk|czk|yzn|izn)a$/.test(w)) return false; // rzeczowniki: Kapelanka, Kamionka, Kalinowszczyzna, Ojczyzna
+  if (/(ok|ek)a$/.test(w)) return true; // Głęboka, Wysoka, Daleka
+  if (/(nicz|ycz)a$/.test(w)) return true; // Rzemieślnicza, Graniczna jest niżej; „Mickiewicza” (dopełniacz) zostaje
+  if (/(si|zi|wi)a$/.test(w) && w.length > 4) return true; // Gęsia, Kozia, Pawia („Tysiąclecia” to dopełniacz)
+  if (/[^aąeęioóuy]cza$/.test(w)) return true; // Gospodarcza
   if (/(ow|ew)a$/.test(w) && w.length > 5) return true; // Diamentowa, Kościuszkowa
-  let stem = w.slice(0, -1);
-  // końcowa grupa spółgłosek; dwuznaki liczymy za jedną
-  let run = 0;
-  while (stem.length && !VOWELS.includes(stem[stem.length - 1])) {
-    const two = stem.slice(-2);
-    if (DIGRAPHS.includes(two)) stem = stem.slice(0, -2);
-    else stem = stem.slice(0, -1);
-    run++;
-  }
-  return run >= 2; // Północna, Krótka; „Kopernika”, „Mickiewicza” (jedna) zostają
+  // 0.34.4: tylko typowe końcówki przymiotników (Północna, Polna, Leśna, Krótka). Dawna reguła „dwie spółgłoski” brała imiona w dopełniaczu („Josepha” -> „Josephą”).
+  return /([^aąeęioóuy]n|tk)a$/.test(w);
 }
 
 function accWord(word) {
@@ -129,7 +128,13 @@ function accName(rest) {
   const words = rest.trim().split(/\s+/).filter(Boolean);
   // dopełniacz (nazwiska, „Armii Krajowej”, „Wolności”) zostaje jak jest
   if (words.some((w) => GENITIVE_END.test(w))) return words.join(' ');
-  return words.map(accWord).join(' ');
+  // dwa i więcej słów, ostatnie to nie przymiotnik ani znany rzeczownik żeński: imię i nazwisko w dopełniaczu („Zbigniewa Herberta”)
+  const last = words[words.length - 1];
+  if (words.length > 1 && !isFemAdjective(last) && !FEM_NOUNS.has(last.toLowerCase())) return words.join(' ');
+  const out = words.map(accWord);
+  // „Stara Droga” -> „Starą Drogę”: rzeczownik na -a po odmienionym przymiotniku też w bierniku
+  for (let i = 1; i < out.length; i++) if (out[i - 1] !== words[i - 1] && out[i] === words[i] && /[^i]a$/.test(words[i]) && /^[A-ZĄĆĘŁŃÓŚŹŻ]/.test(words[i])) out[i] = words[i].replace(/a$/, 'ę');
+  return out.join(' ');
 }
 
 const PREFIX = [
@@ -138,7 +143,7 @@ const PREFIX = [
   [/^aleje\s+/i, 'w', 'Aleje', false],
   [/^(?:plac|pl\.)\s+/i, 'na', 'plac', false],
   [/^rondo\s+/i, 'na', 'rondo', false],
-  [/^(?:most|skwer|bulwar|rynek)\s+/i, 'na', null, false],
+  [/^(?:most|skwer|bulwar|rynek|węzeł)\s+/i, 'na', null, false],
   [/^droga\s+/i, 'w', 'drogę', true],
   [/^trasa\s+/i, 'w', 'trasę', true],
   [/^osiedle\s+/i, 'w', 'osiedle', false],
