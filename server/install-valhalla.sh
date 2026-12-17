@@ -24,14 +24,16 @@ have=$(sha256sum valhalla_tiles.tar | cut -d' ' -f1)
 for f in valhalla.json admins.sqlite timezones.sqlite; do grep -qx "$f" files.txt && curl -fsSL -o "$D/$f" "$BASE/$f" || true; done
 mv -f valhalla_tiles.tar $D/valhalla_tiles.tar
 echo "$want" > $D/valhalla_tiles.sha256
-# plik ustawień z wydania może nie mieć pól wymaganych przez wersję Valhalli z obrazu: uzupełniamy domyślnymi
-curl -fsSL "https://raw.githubusercontent.com/$REPO/${REF:-main}/server/fix-valhalla-config.sh" | bash
+# Dane i valhalla.json buduje najnowszy obraz w GitHub Actions: serwer musi mieć ten sam obraz,
+# inaczej starsza Valhalla nie rozumie nowego pliku ustawień i pada przy starcie (17.12.2026).
+docker pull ghcr.io/valhalla/valhalla-scripted:latest
 docker rm -f valhalla >/dev/null 2>&1 || true
 docker run -d --name valhalla --restart unless-stopped \
   -p 127.0.0.1:8002:8002 -v $D:/custom_files \
   --memory=2g --memory-swap=4g \
   -e use_tiles_ignore_pbf=True -e build_tar=False -e serve_tiles=True -e server_threads=2 \
   ghcr.io/valhalla/valhalla-scripted:latest
+docker image prune -f >/dev/null 2>&1 || true # stary obraz zajmuje miejsce na dysku
 echo "Czekam na start (do 2 minut)…"
 for i in $(seq 1 24); do
   sleep 5
