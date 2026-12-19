@@ -639,6 +639,11 @@ function drawJams(route, jams = null) {
 function fitRoutes() {
   const r = S.routes[S.sel]; if (!r) return;
   const b = r.coords.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
+  const side = sideW();
+  if (side) { // X5 System: panel z lewej, trasa w prawej części ekranu
+    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 60, bottom: 60, left: side + 40, right: 100 }, pitch: 0, bearing: 0, duration: 700, maxZoom: 15 });
+    return;
+  }
   const panel = $('preview').offsetHeight || window.innerHeight * 0.4;
   const top = ($('search').getBoundingClientRect().bottom || 80) + 34;
   const bottom = panel + 30;
@@ -1058,15 +1063,27 @@ function camPitch() {
   return t.camPitch && S.nav ? t.camPitch(S.nav.kmh || 0) : t.pitch;
 }
 
+/** X5 System (radio w aucie, ekran poziomy): panele stoją w lewej kolumnie, więc mapa i auto przesuwają się w prawo. */
+let sideCache = null;
+window.addEventListener('resize', () => { sideCache = null; });
+function sideW() {
+  if (sideCache != null) return sideCache;
+  const html = document.documentElement;
+  if (!html.classList.contains('x5') || window.innerWidth < 900) return (sideCache = 0);
+  const cs = getComputedStyle(html);
+  return (sideCache = Math.round((parseFloat(cs.getPropertyValue('--x5w')) || 548) + 2 * (parseFloat(cs.getPropertyValue('--x5g')) || 16)));
+}
+
 function camPadding() {
   const h = window.innerHeight;
   const k = S.closeK || 0; // niska kamera: auto niżej na ekranie, więcej widać przed nim
-  return { top: Math.round(h * lerp(0.46, 2 * CLOSE_CAM.carY - 1, k)), bottom: Math.round(40 * (1 - k)), left: 0, right: 0 };
+  return { top: Math.round(h * lerp(0.46, 2 * CLOSE_CAM.carY - 1, k)), bottom: Math.round(40 * (1 - k)), left: sideW(), right: 0 };
 }
 
 function placePuckY() {
   const h = window.innerHeight; const p = camPadding();
   $('puck').style.top = `${p.top + (h - p.top - p.bottom) / 2}px`;
+  $('puck').style.left = p.left ? `${p.left + (window.innerWidth - p.left - p.right) / 2}px` : '';
 }
 
 function placePuck() {
@@ -1627,7 +1644,8 @@ function showTrip(m) {
   show('trip', true);
   drawTrip();
   const b = rec.pts.reduce((a, p) => [Math.min(a[0], p.lng), Math.min(a[1], p.lat), Math.max(a[2], p.lng), Math.max(a[3], p.lat)], [180, 90, -180, -90]);
-  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 90, bottom: Math.round(window.innerHeight * 0.5), left: 40, right: 40 }, pitch: 0, bearing: 0, duration: 1200, maxZoom: 15 });
+  const side = sideW();
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: side ? { top: 60, bottom: 60, left: side + 40, right: 60 } : { top: 90, bottom: Math.round(window.innerHeight * 0.5), left: 40, right: 40 }, pitch: 0, bearing: 0, duration: 1200, maxZoom: 15 });
 }
 function closeTrip() {
   stopReplay();

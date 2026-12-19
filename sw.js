@@ -1,5 +1,5 @@
 // Service worker: powłoka aplikacji działa bez sieci. Kafelki i dane tras idą przez sieć.
-const VERSION = 'nav-v0.36.0';
+const VERSION = 'nav-v0.36.1';
 const ORTO = 'nav-orto'; // zdjęcia lotnicze: wspólne dla wersji aplikacji, najstarsze wypadają
 const ORTO_MAX = 900;
 const CITY = 'nav-city-4'; // kafle miasta: stałe między wersjami aplikacji, zmiana nazwy po przebudowie danych
@@ -13,7 +13,7 @@ const SHELL = [
   './js/solid.js',
   './js/bloom.js',
   './js/facade-size.js', './js/facades.js', './js/facade-list.js', './js/orto.js', './js/city3d.js', './js/lanes.js', './js/traffic.js', './js/roadwise.js',
-  './js/fixes.js', './js/fuel.js', './js/trip.js', './js/explain.js', './js/voice.js', './js/sim.js', './js/mapstyle.js', './js/icons.js',
+  './js/fixes.js', './js/fuel.js', './js/trip.js', './js/explain.js', './js/voice.js', './js/sim.js', './js/mapstyle.js', './js/icons.js', './js/x5.js',
   // 0.36: bez tekstur miasta i elewacji (nieużywane); zostaje trawa do nocnej mapy i niebo
   './icons/favicon-64.png', './icons/tx2-grass.webp', './icons/sky-day.webp', './icons/sky-night.webp', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
