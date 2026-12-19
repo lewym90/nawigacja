@@ -41,6 +41,7 @@ window.X5 = {
   mow(id, t, r, p, v) { __x5log.push(['mow', id, t]); setTimeout(() => { __x5.ttsEv(id, 'start'); setTimeout(() => __x5.ttsEv(id, 'end'), 300); }, 50); },
   ucisz() { __x5log.push(['ucisz']); },
   klatki(f, m, h) { __x5log.push(['klatki', f, m, h]); },
+  cele(s) { __x5log.push(['cele', s]); },
   graj(id, d) { __x5log.push(['graj', id, d.slice(0, 40), d.length]); setTimeout(() => { __x5.grajEv(id, 'start'); setTimeout(() => __x5.grajEv(id, 'end'), 200); }, 30); },
 };
 // 0.37: w X5 System strona nie może grać sama (WebView zabierał radiu fokus audio)
@@ -127,6 +128,11 @@ with sync_playwright() as p:
     assert page.evaluate("document.documentElement.classList.contains('x5-pod')")
     page.evaluate("__x5.pod(false)")
     assert not page.evaluate("document.documentElement.classList.contains('x5-pod')")
+    # cele dla Startu X5 (moje adresy i ostatnie) oraz wyszukiwanie z adresem z Kalendarza
+    cele = [json.loads(e[1]) for e in log() if e[0] == 'cele']
+    print('CELE:', cele[-1][:2] if cele else 'brak')
+    assert cele, 'X5.cele nie przyszło'
+    assert page.evaluate("__x5.szukaj('Grodzka 7')") == 'prowadzi'
     # koniec prowadzenia
     page.evaluate("window.__nav.endNav()")
     page.wait_for_timeout(500)
@@ -135,6 +141,15 @@ with sync_playwright() as p:
     assert man[-1] == {'on': False}, man[-1]
     assert tr[-1] == 0, tr
     print('KONIEC PROWADZENIA: OK')
+    assert page.evaluate("__x5.szukaj('Grodzka 7')") == 'ok'
+    assert page.evaluate("document.getElementById('q').value") == 'Grodzka 7'
+    page.wait_for_timeout(11000)
+    cele = [json.loads(e[1]) for e in log() if e[0] == 'cele']
+    assert any(c and c[0]['main'] for c in cele), cele[-1]
+    print('CELE PO JEŹDZIE:', [c['main'] for c in cele[-1]])
+    r = page.evaluate(f"__x5.jedz({LAT0 + 0.01}, {LNG0}, 'Próbny cel', 'Lublin')")
+    print('JEDŹ:', r)
+    assert r == 'ok', r
     page.screenshot(path=f'{OUT}/3-po.png')
     br.close()
 

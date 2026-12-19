@@ -17,10 +17,11 @@ function start() {
   document.documentElement.classList.add('x5');
   geolokalizacja();
   mowa();
-  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, stan: () => wyslany, grajEv, pod });
+  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, jedz, szukaj, stan: () => wyslany, grajEv, pod });
   if (typeof X5.graj === 'function') Object.assign(window.__x5, { graj, ucisz: uciszGranie }); // starsze X5 System: zostaje <audio>
   obserwuj();
   pomiarKlatek();
+  cele(); setInterval(cele, 10000);
   try { X5.gotowe('1'); } catch { /* starsze X5 System */ }
 }
 
@@ -189,7 +190,7 @@ function raport() {
   const on = widac('maneuver') && !!(N && N.S && N.S.nav);
   const st = on
     ? { on: true, ikona: ikona(), dyst: tekst('m-dist'), tekst: tekst('m-text'), znak: widac('m-sign') ? tekst('m-sign') : '',
-      eta: tekst('n-eta'), zostalo: tekst('n-dist'), czas: tekst('n-time'), sym: !!N.S.sim }
+      eta: tekst('n-eta'), zostalo: tekst('n-dist'), czas: tekst('n-time'), sym: !!N.S.sim, lim: widac('limit') ? tekst('limit') : '' }
     : { on: false };
   const s = JSON.stringify(st);
   if (s !== wyslany) { wyslany = s; try { X5.manewr(s); } catch { /* ignoruj */ } }
@@ -232,6 +233,49 @@ function obserwuj() {
 /** X5 System: mapa jest schowana pod Startem albo inną aplikacją (true) lub znowu na wierzchu (false).
  *  Schowana mapa nie przesuwa kamery co klatkę – prowadzenie, głos i kafelek na Starcie działają dalej z GPS. */
 function pod(v) { document.documentElement.classList.toggle('x5-pod', !!v); }
+
+// ---------------------------------------------------------------- 3b. Moje adresy i ostatnie cele dla Startu X5 System
+let celeWyslane = '';
+function cele() {
+  let lista = [];
+  try {
+    const zap = JSON.parse(localStorage.getItem('nav.saved') || '[]');
+    const ost = JSON.parse(localStorage.getItem('nav.recents') || '[]');
+    for (const x of zap) lista.push({ main: x.label || x.main, sub: x.kind === 'other' ? (x.sub || x.main) : x.main, lat: +x.lat, lng: +x.lng, kind: x.kind || 'other' });
+    for (const x of ost) lista.push({ main: x.main, sub: x.sub || '', lat: +x.lat, lng: +x.lng, kind: 'recent' });
+  } catch { lista = []; }
+  lista = lista.filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lng)).slice(0, 8);
+  const s = JSON.stringify(lista);
+  if (s === celeWyslane) return;
+  celeWyslane = s;
+  try { X5.cele(s); } catch { /* starsze X5 System */ }
+}
+
+/** Prowadź do miejsca podanego przez X5 System (stuknięcie ostatniego celu na Starcie). */
+async function jedz(lat, lon, main, sub) {
+  const N = window.__nav;
+  if (!N || !N.S) return 'brak';
+  if (N.S.nav) return 'prowadzi';
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'brak-celu';
+  if (!N.S.pos) return 'brak-gps';
+  N.S.assign = null;
+  await N.chooseDest({ main: main || 'Cel', sub: sub || '', lng: lon, lat });
+  if (!N.S.routes || !N.S.routes.length) return 'brak-trasy';
+  N.startNav();
+  return N.S.nav ? 'ok' : 'brak-trasy';
+}
+
+/** Otwiera wyszukiwanie z wpisanym tekstem (adres z Kalendarza) albo puste („Dokąd jedziemy?”). */
+function szukaj(tekst) {
+  const N = window.__nav;
+  if (N && N.S && N.S.nav) return 'prowadzi';
+  const q = $('q');
+  if (!q) return 'brak';
+  q.focus();
+  q.value = tekst || '';
+  q.dispatchEvent(new Event('input', { bubbles: true }));
+  return 'ok';
+}
 
 // ---------------------------------------------------------------- 4. „Do domu” z przycisku X5 System
 /** Prowadzi do domu zapisanego w nawigacji („Moje adresy” → Dom), a gdy go nie ma – do domu z X5 System (lat, lon). */

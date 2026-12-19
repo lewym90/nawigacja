@@ -305,3 +305,9 @@ Koniec pliku. Po przeczytaniu i uruchomieniu testów: napisz właścicielowi kr�
 - **Jakość „Radio”** (`profiles.js`, tylko w X5 System; ustawiana raz przy pierwszym uruchomieniu, `settings.radio037`): mapa w 80% rozdzielczości (`pixelRatio 0.8`, napisy i przyciski strony ostre), bez wygładzania krawędzi (`antialias` przy starcie), bez warstwy terenu z BDOT10k (`cfg.noGround`: nie wczytuje 4,9 MB `ground.json` ani trawy z teksturą). Pomiar `test/browser/x5perf.py` (prawdziwe kafle Lublina z `.mbtiles`, programowa karta grafiki): 2,0 → 9,9 kl./s, mediana przerwy 478 → 101 ms. Najwięcej dał teren (+74%), potem rozdzielczość (+53%), budynki bez brył +21% (zostawione).
 - `__x5.pod(true|false)`: X5 System mówi, że mapa jest schowana pod Startem albo w tle — kamera nie liczy się wtedy co klatkę (klasa `x5-pod` na `<html>`, sprawdzana w `camLoop`).
 - Testy: `x5.py` sprawdza też nagranie przez `X5.graj`, brak `<audio>.play()` i przerwanie (`X5.ucisz`).
+
+## 0.38.0 — dane dla nowych wyglądów Startu X5 System (19.12.2026)
+- `X5.manewr` ma też `lim` (ograniczenie prędkości z `#limit`, gdy widać).
+- `X5.cele(json)`: co 10 s (i na starcie) lista „Moje adresy” + ostatnie cele z `localStorage` (`nav.saved`, `nav.recents`): `[{main, sub, lat, lng, kind: home|work|other|recent}]`, wysyłana tylko po zmianie.
+- `__x5.jedz(lat, lon, main, sub)` → `chooseDest` + `startNav` (szybkie cele na Starcie), `__x5.szukaj(tekst)` → fokus w polu `#q` z wpisanym tekstem (adres z Kalendarza) albo puste („Dokąd jedziemy?”). Gdy prowadzi – zwracają 'prowadzi'.
+- `x5.py` sprawdza `cele`, `szukaj`, `jedz` i `lim`.
