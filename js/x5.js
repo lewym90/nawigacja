@@ -180,6 +180,13 @@ function ikona() {
   return wzory.get(bezRozmiaru(el.innerHTML)) || '';
 }
 
+/** Pasy ruchu jak na karcie manewru: [[aktywny 0/1, kąty strzałek…], …]; mij = 1, gdy to mijane skrzyżowanie, nie manewr. */
+function pasy(nav) {
+  const p = nav && nav.pasyX5;
+  if (!p || !Array.isArray(p.l) || !p.l.length) return {};
+  return { pasy: p.l.map((l) => [l.on ? 1 : 0, ...l.angles]), pasyMij: p.mij ? 1 : 0 };
+}
+
 const tekst = (id) => { const e = $(id); return e ? e.textContent.trim() : ''; };
 const widac = (id) => { const e = $(id); return !!e && !e.hidden; };
 let wyslany = '';
@@ -190,7 +197,7 @@ function raport() {
   const on = widac('maneuver') && !!(N && N.S && N.S.nav);
   const st = on
     ? { on: true, ikona: ikona(), dyst: tekst('m-dist'), tekst: tekst('m-text'), znak: widac('m-sign') ? tekst('m-sign') : '',
-      eta: tekst('n-eta'), zostalo: tekst('n-dist'), czas: tekst('n-time'), sym: !!N.S.sim, lim: widac('limit') ? tekst('limit') : '' }
+      eta: tekst('n-eta'), zostalo: tekst('n-dist'), czas: tekst('n-time'), sym: !!N.S.sim, lim: widac('limit') ? tekst('limit') : '', ...pasy(N.S.nav) }
     : { on: false };
   const s = JSON.stringify(st);
   if (s !== wyslany) { wyslany = s; try { X5.manewr(s); } catch { /* ignoruj */ } }

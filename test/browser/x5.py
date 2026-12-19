@@ -101,6 +101,16 @@ with sync_playwright() as p:
     assert last['on'] and last['dyst'] and last['tekst'] and last['eta'], last
     assert last['ikona'] == 'right', last
     assert tr and tr[-1] > 50, tr
+    # pasy ruchu: te same, co na karcie manewru, idą do X5 ([aktywny, kąty…])
+    page.evaluate("""Object.defineProperty(window.__nav.S.nav, 'pasyX5', { configurable: true, set() {},
+        get() { return { l: [{ angles: [-90], on: false }, { angles: [0], on: false }, { angles: [0, 90], on: true }], mij: false }; } })""")
+    lng, lat = pts[57]
+    page.evaluate(f"__x5.fix({lat}, {lng}, 5, 14, 0, 200, Date.now())")
+    page.wait_for_timeout(200)
+    man = [json.loads(e[1]) for e in log() if e[0] == 'manewr']
+    print('PASY:', man[-1].get('pasy'), man[-1].get('pasyMij'))
+    assert man[-1].get('pasy') == [[0, -90], [0, 0], [1, 0, 90]] and man[-1].get('pasyMij') == 0, man[-1]
+    page.evaluate("delete window.__nav.S.nav.pasyX5")
     # głos telefonu przez X5
     page.evaluate("window.__nav.voice.setVoice('system'); window.__nav.voice.say('Test głosu X5', { prio: 4 })")
     page.wait_for_timeout(1500)

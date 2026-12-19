@@ -311,3 +311,8 @@ Koniec pliku. Po przeczytaniu i uruchomieniu testów: napisz właścicielowi kr�
 - `X5.cele(json)`: co 10 s (i na starcie) lista „Moje adresy” + ostatnie cele z `localStorage` (`nav.saved`, `nav.recents`): `[{main, sub, lat, lng, kind: home|work|other|recent}]`, wysyłana tylko po zmianie.
 - `__x5.jedz(lat, lon, main, sub)` → `chooseDest` + `startNav` (szybkie cele na Starcie), `__x5.szukaj(tekst)` → fokus w polu `#q` z wpisanym tekstem (adres z Kalendarza) albo puste („Dokąd jedziemy?”). Gdy prowadzi – zwracają 'prowadzi'.
 - `x5.py` sprawdza `cele`, `szukaj`, `jedz` i `lim`.
+
+## 0.39.0 – pasy ruchu dla X5 System (20.12.2026)
+- app.js: przy karcie manewru zapisuje bieżące pasy w S.nav.pasyX5 ({ l: [{angles, on}], mij }) – te same, co pokazuje #m-lanes (manewr albo mijane skrzyżowanie).
+- x5.js: manewr dla X5 ma pola `pasy` ([[aktywny 0/1, kąty strzałek…], …]) i `pasyMij` (1 = mijane skrzyżowanie). X5 System 1.8 rysuje je na Starcie we wszystkich wyglądach.
+- test/browser/x5.py sprawdza kodowanie pasów.

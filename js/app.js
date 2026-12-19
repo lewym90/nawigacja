@@ -1163,6 +1163,7 @@ function navTick(fix) {
     const jn = nearMan ? null : junctionAhead(N.junctions, g.along, win);
     const pass = !!jn && Math.abs(jn.at - nx.at) > 40;
     const cur = nearMan ? nx.lanes : jn ? jn.lanes : null;
+    N.pasyX5 = cur ? { l: cur, mij: pass } : null; // X5 System rysuje te same pasy na Starcie
     lanes.hidden = !cur;
     document.body.classList.toggle('has-lanes', !!cur);
     if (cur && N.lanesShown !== cur) { N.lanesShown = cur; lanes.innerHTML = (pass ? '<small>Na najbliższym skrzyżowaniu</small>' : '') + lanesHtml(cur); }
