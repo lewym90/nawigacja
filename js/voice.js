@@ -31,6 +31,12 @@ export function voiceQuality(v) {
 }
 export function qualityLabel(v) { const q = voiceQuality(v); return q >= 3 ? 'Premium' : q === 2 ? 'Rozszerzony' : 'Podstawowy'; }
 
+/**
+ * X5 System (radio w BMW X5): nagrania gra Android, nie przeglądarka. Element <audio> w WebView zabierał radiu
+ * i muzyce z Bluetooth fokus audio na stałe – po komunikacie zostawała cisza. Zwraca most X5 albo null.
+ */
+const x5 = () => (typeof window !== 'undefined' && window.__x5 && typeof window.__x5.graj === 'function' ? window.__x5 : null);
+
 export class Voice {
   constructor({ maxUtteranceMs = 20000 } = {}) {
     this.enabled = true;
@@ -101,7 +107,7 @@ export class Voice {
 
   unlock() {
     // Silnik systemowy: nic poza samą mową. Dźwięk <audio> tuż przed nią wyciszał ją na iPhonie.
-    if (this.engine !== 'cloud') return;
+    if (this.engine !== 'cloud' || x5()) return;
     if (!this.player) this.player = new Audio();
     try { this.player.src = toneWavUri(440, 30); this.player.volume = 0.01; this.player.play().catch(() => {}); } catch { /* ignoruj */ }
   }
@@ -136,6 +142,7 @@ export class Voice {
       this.queue = this.queue.filter((q) => q.prio >= prio);
       this.gen = (this.gen || 0) + 1;
       try { if (this.player) this.player.pause(); } catch { /* ignoruj */ }
+      try { const e = x5(); if (e) e.ucisz(); } catch { /* ignoruj */ }
       try { if (this.ok) speechSynthesis.cancel(); } catch { /* ignoruj */ }
       this._finish();
     }
@@ -286,6 +293,12 @@ export class Voice {
       ]);
       this.cloudFails = 0;
       if (this.cur !== stamp || gen !== (this.gen || 0)) return;
+      const ext = x5();
+      if (ext) {
+        this.log(`chmura (X5): ${text.slice(0, 30)}`);
+        ext.graj(url).then((r) => { if (r !== 'end') this.log('chmura: błąd odtwarzania (X5)'); done(); });
+        return;
+      }
       if (!this.player) this.player = new Audio();
       const a = this.player;
       a.onended = done;
@@ -313,6 +326,8 @@ export class Voice {
       this.tones = this.tones || new Map();
       const key = `${freq}:${ms}`;
       if (!this.tones.has(key)) this.tones.set(key, toneWavUri(freq, ms));
+      const ext = x5();
+      if (ext) { ext.graj(this.tones.get(key)); return; }
       const a = new Audio(this.tones.get(key));
       a.volume = 1;
       const p = a.play();

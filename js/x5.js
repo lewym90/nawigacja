@@ -7,6 +7,8 @@
 // 2. Głos telefonu przez syntezator Androida (WebView nie ma własnego speechSynthesis).
 // 3. Manewr, odległość, czas dojazdu i linia trasy wysyłane do X5 System (kafelek mapy na ekranie Start).
 // 4. „Do domu” z przycisku X5 System.
+// 5. Nagrania głosów Marek i Zofia gra Android (X5.graj), nie WebView: <audio> w WebView zabierał fokus audio
+//    na stałe i radio albo muzyka z Bluetooth po komunikacie już nie wracały.
 import { arrow } from './icons.js';
 
 const X5 = window.X5;
@@ -15,7 +17,8 @@ function start() {
   document.documentElement.classList.add('x5');
   geolokalizacja();
   mowa();
-  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, stan: () => wyslany });
+  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, stan: () => wyslany, grajEv, pod });
+  if (typeof X5.graj === 'function') Object.assign(window.__x5, { graj, ucisz: uciszGranie }); // starsze X5 System: zostaje <audio>
   obserwuj();
   pomiarKlatek();
   try { X5.gotowe('1'); } catch { /* starsze X5 System */ }
@@ -122,6 +125,44 @@ function ttsEv(id, typ) {
   dalej();
 }
 
+// ---------------------------------------------------------------- 2b. Nagrania (Marek, Zofia) i sygnały grane przez Androida
+const granie = new Map();
+let nrGrania = 0;
+
+/** Wysyła nagranie (adres blob: albo data:) do X5 System. Obietnica kończy się 'end' albo 'error'. */
+function graj(url) {
+  return new Promise((resolve) => {
+    const id = 'g' + (++nrGrania);
+    const wyslij = (dane) => {
+      granie.set(id, resolve);
+      setTimeout(() => { if (granie.get(id) === resolve) { granie.delete(id); resolve('error'); } }, 30000); // gdyby Android nie odpowiedział
+      try { X5.graj(id, dane); } catch { granie.delete(id); resolve('error'); }
+    };
+    if (String(url).startsWith('data:')) { wyslij(String(url)); return; }
+    fetch(url).then((r) => r.blob()).then((b) => new Promise((ok, err) => {
+      const fr = new FileReader();
+      fr.onload = () => ok(fr.result);
+      fr.onerror = () => err(fr.error);
+      fr.readAsDataURL(b);
+    })).then(wyslij, () => resolve('error'));
+  });
+}
+
+/** X5 System zgłasza 'start', 'end' albo 'error' dla nagrania o danym numerze. */
+function grajEv(id, typ) {
+  if (typ === 'start') return;
+  const r = granie.get(String(id));
+  if (!r) return;
+  granie.delete(String(id));
+  r(typ === 'end' ? 'end' : 'error');
+}
+
+function uciszGranie() {
+  try { X5.ucisz(); } catch { /* ignoruj */ }
+  for (const r of granie.values()) r('error');
+  granie.clear();
+}
+
 // ---------------------------------------------------------------- 3. Manewr i trasa dla kafelka na Starcie
 const NAZWY = ['straight', 'right', 'left', 'slight-right', 'slight-left', 'sharp-right', 'sharp-left', 'uturn', 'roundabout', 'merge', 'arrive'];
 let wzory = null;
@@ -187,6 +228,10 @@ function obserwuj() {
     if (el) mo.observe(el, { attributes: true, attributeFilter: ['hidden'], childList: true, characterData: true, subtree: true });
   }
 }
+
+/** X5 System: mapa jest schowana pod Startem albo inną aplikacją (true) lub znowu na wierzchu (false).
+ *  Schowana mapa nie przesuwa kamery co klatkę – prowadzenie, głos i kafelek na Starcie działają dalej z GPS. */
+function pod(v) { document.documentElement.classList.toggle('x5-pod', !!v); }
 
 // ---------------------------------------------------------------- 4. „Do domu” z przycisku X5 System
 /** Prowadzi do domu zapisanego w nawigacji („Moje adresy” → Dom), a gdy go nie ma – do domu z X5 System (lat, lon). */

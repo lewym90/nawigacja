@@ -47,6 +47,11 @@ function weakDevice() {
   return (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4 || /Mali-(4|T[67])|Mali-G(31|51|52|57)|Adreno \(TM\) [345]\d\d|PowerVR/i.test(gpu);
 }
 if (!settings.qualityChosen && settings.quality !== 'lite' && weakDevice()) { settings.quality = 'lite'; settings.autoLite = true; }
+// X5 System (radio w BMW X5): jakość „Radio”. Raz, przy pierwszym uruchomieniu 0.37; potem decyduje wybór w menu.
+const X5_RADIO = !!window.X5 && !settings.x5stary;
+if (X5_RADIO && !settings.radio037) { settings.radio037 = true; settings.quality = 'radio'; saveSettings(settings); }
+if (!X5_RADIO && settings.quality === 'radio') settings.quality = 'lite';
+const RADIO = qualityProfile(settings.quality).radio === true; // przy starcie strony: wygładzanie i teren da się zmienić tylko wczytaniem od nowa
 const voice = new Voice();
 voice.enabled = settings.voice;
 voice.setVoice(settings.ttsEngine);
@@ -121,11 +126,11 @@ const Nav3DClass = ENGINE3 ? await import('./nav3d.js').then((m) => m.Nav3D).cat
 await loadFacades({ onlyGround: true }); // elewacje nie są już używane (budynki to gładkie bryły): czekamy tylko na trawę do nocnej mapy
 const map = new maplibregl.Map({
   container: 'map',
-  style: buildStyle(night ? 'night' : 'day', CONFIG, S.travel),
+  style: buildStyle(night ? 'night' : 'day', RADIO ? { ...CONFIG, noGround: true } : CONFIG, S.travel),
   center: CONFIG.center,
   zoom: CONFIG.zoom,
   maxPitch: 85,
-  canvasContextAttributes: { antialias: NEW }, // bez tego krawędzie dróg i dachów są poszarpane
+  canvasContextAttributes: { antialias: NEW && !RADIO }, // bez tego krawędzie dróg i dachów są poszarpane; w radiu mapa i tak jest skalowana z 80%
   pixelRatio: Math.min(window.devicePixelRatio || 1, NEW ? qualityProfile(settings.quality).pixelRatio : 2), // ostrość telefonu kosztuje płynność: 2× wystarcza w aucie
   attributionControl: false,
   dragRotate: true,
@@ -282,7 +287,7 @@ function applyTheme() {
   night = n;
   document.body.classList.toggle('day', !night);
   
-  map.setStyle(buildStyle(night ? 'night' : 'day', CONFIG, S.travel), { diff: false }); // pełna przebudowa: częściowe łatanie zostawiało silnik miasta i tekstury z poprzedniego motywu
+  map.setStyle(buildStyle(night ? 'night' : 'day', RADIO ? { ...CONFIG, noGround: true } : CONFIG, S.travel), { diff: false }); // pełna przebudowa: częściowe łatanie zostawiało silnik miasta i tekstury z poprzedniego motywu
 }
 setInterval(applyTheme, 60000);
 
@@ -292,7 +297,7 @@ function restyleForTravel() {
   const key = S.travel === 'auto' ? 'auto' : S.travel;
   if (key === styleTravel) return;
   styleTravel = key;
-  map.setStyle(buildStyle(night ? 'night' : 'day', CONFIG, S.travel), { diff: false }); // pełna przebudowa: częściowe łatanie zostawiało silnik miasta i tekstury z poprzedniego motywu
+  map.setStyle(buildStyle(night ? 'night' : 'day', RADIO ? { ...CONFIG, noGround: true } : CONFIG, S.travel), { diff: false }); // pełna przebudowa: częściowe łatanie zostawiało silnik miasta i tekstury z poprzedniego motywu
 }
 
 // ---------- Pozycja ----------
@@ -1009,11 +1014,12 @@ function viewBlocked(p, along) {
 }
 const SKY_RATIO = 2048 / 683; // proporcje obrazów nieba
 let camLast = 0; let skyX = null;
+const X5_POD = document.documentElement.classList; // X5 System: „x5-pod” = mapa schowana pod Startem
 const fpsWatch = { t0: 0, n: 0 };
 function camLoop(now) {
   requestAnimationFrame(camLoop);
   // jeśli w jeździe obraz idzie poniżej ~18 klatek na sekundę, przełączamy na „Lekka” (chyba że jakość wybrano ręcznie)
-  if (NEW && S.mode === 'nav' && !document.hidden && !settings.qualityChosen && settings.quality !== 'lite') {
+  if (NEW && S.mode === 'nav' && !document.hidden && !settings.qualityChosen && !qualityProfile(settings.quality).lite) {
     if (!fpsWatch.t0 || now - fpsWatch.last > 500) { fpsWatch.t0 = now; fpsWatch.n = 0; }
     fpsWatch.n++; fpsWatch.last = now;
     if (now - fpsWatch.t0 > 12000) {
@@ -1021,8 +1027,8 @@ function camLoop(now) {
       fpsWatch.t0 = now; fpsWatch.n = 0;
     }
   }
-  if (S.mode !== 'nav' || !S.nav || !S.follow || document.hidden) { camLast = now; return; }
-  if (S.city && S.city.lite && settings.quality === 'lite' && now - camLast < 30) return; // ~33 kl./s tylko w „Lekkiej”; inaczej zgodnie z odświeżaniem ekranu
+  if (S.mode !== 'nav' || !S.nav || !S.follow || document.hidden || X5_POD.contains('x5-pod')) { camLast = now; return; }
+  if (S.city && S.city.lite && qualityProfile(settings.quality).lite && now - camLast < 30) return; // ~33 kl./s tylko w „Lekkiej”; inaczej zgodnie z odświeżaniem ekranu
   const dt = Math.min(0.25, (now - camLast) / 1000) * (S.sim ? (S.simSpeedup || 1) : 1); camLast = now;
   if (map.isEasing()) { const c = map.getCenter(); cam.place({ center: [c.lng, c.lat], bearing: map.getBearing(), zoom: map.getZoom(), pitch: map.getPitch() }); return; }
   const p = cam.tick(dt);
@@ -1883,7 +1889,7 @@ function applyProfiles() {
 for (const [seg, list] of [['cameraProfile', CAMERA_PROFILES], ['quality', QUALITY_PROFILES]]) {
   document.querySelectorAll(`[data-seg=${seg}]`).forEach((el) => {
     el.closest('.m-row').hidden = !NEW;
-    el.innerHTML = Object.entries(list).map(([id, p]) => `<button data-v="${id}">${p.label}</button>`).join('');
+    el.innerHTML = Object.entries(list).filter(([, p]) => X5_RADIO || !p.radio).map(([id, p]) => `<button data-v="${id}">${p.label}</button>`).join('');
     el.querySelectorAll('button').forEach((b) => (b.onclick = () => { settings[seg] = b.dataset.v; if (seg === 'quality') settings.qualityChosen = true; saveSettings(settings); syncMenu(); applyProfiles(); }));
   });
 }

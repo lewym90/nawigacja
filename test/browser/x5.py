@@ -41,7 +41,11 @@ window.X5 = {
   mow(id, t, r, p, v) { __x5log.push(['mow', id, t]); setTimeout(() => { __x5.ttsEv(id, 'start'); setTimeout(() => __x5.ttsEv(id, 'end'), 300); }, 50); },
   ucisz() { __x5log.push(['ucisz']); },
   klatki(f, m, h) { __x5log.push(['klatki', f, m, h]); },
+  graj(id, d) { __x5log.push(['graj', id, d.slice(0, 40), d.length]); setTimeout(() => { __x5.grajEv(id, 'start'); setTimeout(() => __x5.grajEv(id, 'end'), 200); }, 30); },
 };
+// 0.37: w X5 System strona nie może grać sama (WebView zabierał radiu fokus audio)
+const _play = HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play = function () { __x5log.push(['audio-play', String(this.src).slice(0, 30)]); return _play.call(this); };
 """
 
 errors = []
@@ -59,7 +63,7 @@ with sync_playwright() as p:
     page.route('https://tiles.openfreemap.org/fonts/**', lambda r: r.fulfill(status=404, body=b''))
     page.route('https://router.project-osrm.org/**', lambda r: fj(r, {'code': 'Ok', 'routes': [osrm()]}))
     page.route('https://valhalla1.openstreetmap.de/**', lambda r: fj(r, {'edges': []}))
-    page.route('https://188-68-247-201.sslip.io/**', lambda r: r.fulfill(status=503, headers={'access-control-allow-origin': '*'}, body=b''))
+    page.route('https://188-68-247-201.sslip.io/**', lambda r: r.fulfill(status=200, headers={'access-control-allow-origin': '*', 'content-type': 'audio/mpeg'}, body=b'ID3' + b'\x00' * 2000) if '/nav-tts' in r.request.url else r.fulfill(status=503, headers={'access-control-allow-origin': '*'}, body=b''))
     page.route('https://overpass-api.de/**', lambda r: fj(r, {'elements': []}))
     page.route('https://photon.komoot.io/**', lambda r: fj(r, {'features': []}))
     page.goto(f'http://127.0.0.1:{PORT}/index.html')
@@ -103,6 +107,26 @@ with sync_playwright() as p:
     print('MOWA:', mow[-3:])
     assert any('Test głosu' in e[2] for e in mow), mow
     assert not page.evaluate("window.__nav.voice.speaking"), 'kolejka głosu zablokowana'
+    # głos z serwera (Marek) gra Android przez X5.graj, nie element <audio> strony
+    page.evaluate("window.__nav.voice.setVoice('marek'); window.__nav.voice.say('Test nagrania X5', { prio: 4 })")
+    page.wait_for_function("__x5log.some(e => e[0] === 'graj')", timeout=8000)
+    page.wait_for_timeout(800)
+    graj = [e for e in log() if e[0] == 'graj']
+    print('NAGRANIE:', graj[-1][:3], graj[-1][3], 'znaków')
+    assert graj[-1][2].startswith('data:audio/mpeg;base64,'), graj[-1]
+    assert not page.evaluate("window.__nav.voice.speaking"), 'kolejka głosu zablokowana po nagraniu'
+    assert not [e for e in log() if e[0] == 'audio-play'], [e for e in log() if e[0] == 'audio-play']
+    # przerwanie ważniejszym komunikatem ucisza Androida
+    page.evaluate("window.__nav.voice.say('Pierwszy', { prio: 1 }); window.__nav.voice.say('Drugi pilny', { prio: 4 })")
+    page.wait_for_timeout(1500)
+    assert ['ucisz'] in log(), 'brak X5.ucisz przy przerwaniu'
+    assert not [e for e in log() if e[0] == 'audio-play'], 'strona grała sama'
+    print('GŁOS Z SERWERA PRZEZ ANDROIDA: OK')
+    # schowana mapa: kamera stoi
+    page.evaluate("__x5.pod(true)")
+    assert page.evaluate("document.documentElement.classList.contains('x5-pod')")
+    page.evaluate("__x5.pod(false)")
+    assert not page.evaluate("document.documentElement.classList.contains('x5-pod')")
     # koniec prowadzenia
     page.evaluate("window.__nav.endNav()")
     page.wait_for_timeout(500)

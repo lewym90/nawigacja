@@ -13,6 +13,9 @@ export const QUALITY_PROFILES = {
   eco: { label: 'Eko', pixelRatio: 1.5, radius: 1300, drop: 1900, shadows: false }, // na długą trasę: mniej grzeje telefon
   // słabe Androidy i radia: bez modelu miasta, budynki z mapy jako proste pastelowe bryły; wstęga, znacznik i kamera bez zmian
   lite: { label: 'Lekka', pixelRatio: 1.25, radius: 0, drop: 1, shadows: false, lite: true },
+  // radio w BMW X5 (X5 System, karta Mali-G31): jak „Lekka”, a do tego mapa liczona w 80% rozdzielczości (napisy i przyciski
+  // zostają ostre), bez wygładzania krawędzi i bez ciężkiej warstwy terenu z BDOT10k. Widać ją tylko w X5 System.
+  radio: { label: 'Radio', pixelRatio: 0.8, radius: 0, drop: 1, shadows: false, lite: true, radio: true },
 };
 
 /** Kamera „Z bliska”: 10 m nad jezdnią i 24 m za autem. Patrzy tak, że horyzont wypada w górnej jednej trzeciej ekranu. */

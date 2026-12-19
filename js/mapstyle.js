@@ -88,7 +88,7 @@ export function buildStyle(mode, cfg, travel = 'auto') {
     version: 8,
     name: `nav-${mode}`,
     glyphs: cfg.glyphsUrl,
-    sources: { omt: { type: 'vector', url: cfg.tilesUrl }, ...(cfg.newLook && mode === 'night' ? { ground: { type: 'geojson', data: `${cfg.cityBaseNew}ground.json`, tolerance: 0.2, buffer: 8 } } : {}) },
+    sources: { omt: { type: 'vector', url: cfg.tilesUrl }, ...(cfg.newLook && !cfg.noGround && mode === 'night' ? { ground: { type: 'geojson', data: `${cfg.cityBaseNew}ground.json`, tolerance: 0.2, buffer: 8 } } : {}) },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': c.bg } },
       { id: 'landcover-wood', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['wood', 'forest']]], paint: { 'fill-color': c.wood } },
@@ -98,7 +98,7 @@ export function buildStyle(mode, cfg, travel = 'auto') {
       { id: 'landuse-school', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: ['in', ['get', 'class'], ['literal', ['school', 'university', 'kindergarten']]], paint: { 'fill-color': c.school } },
       { id: 'landuse-hosp', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: ['==', ['get', 'class'], 'hospital'], paint: { 'fill-color': c.hospital } },
       { id: 'park', type: 'fill', source: 'omt', 'source-layer': 'park', paint: { 'fill-color': c.park } },
-      ...(mode !== 'night' ? [] : cfg.newLook ? groundNew(mode) : [
+      ...(mode !== 'night' ? [] : cfg.newLook && !cfg.noGround ? groundNew(mode) : cfg.newLook ? [groundNew(mode)[0]] : [
         { id: 'ground-land', type: 'background', minzoom: 14, paint: { 'background-pattern': 'tx-grass' } },
         { id: 'ground-paved', type: 'fill', source: 'omt', 'source-layer': 'landuse', minzoom: 14, filter: ['in', ['get', 'class'], ['literal', ['industrial', 'commercial', 'retail', 'school', 'university', 'hospital']]], paint: { 'fill-pattern': 'tx-pave' } },
       ]),
