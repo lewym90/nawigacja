@@ -1,7 +1,7 @@
 // Buduje pliki z fotoradarami i odcinkowymi pomiarami dla całej Polski:
 //   data/hazards.osm.json  – z OpenStreetMap (jedno zapytanie Overpass o cały kraj)
-//   data/hazards.gitd.json – z oficjalnych źródeł GITD/CANARD: mapa urządzeń CANARD (gdy da się ją odczytać),
-//                            najnowszy wykaz z dane.gov.pl i załącznik XLSX z nomando.pl – najnowsze wygrywa
+//   data/hazards.gitd.json – z oficjalnych źródeł GITD/CANARD: najnowszy wykaz z dane.gov.pl i załącznik XLSX
+//                            z nomando.pl – nowsze wygrywa, starsze dopełnia braki
 // Uruchamiane codziennie przez GitHub Actions (.github/workflows/hazards.yml), bo tylko tam jest dostęp do tych serwerów.
 // Zasada bezpieczeństwa: nieudane źródło NIE nadpisuje poprzedniego pliku.
 
@@ -351,157 +351,9 @@ async function daneGovUrl(report) {
   return list[0] || null;
 }
 
-/**
- * Mapa urządzeń CANARD (odświeżana co dobę). Adres danych mapy nie jest opisany, więc szukamy go na stronie mapy:
- * odnośniki do JSON/zasobów i wbudowane tablice z położeniem. Wynik i wszystko, co znaleziono, idzie do raportu.
- */
-const CANARD_PAGES = [
-  'https://canard.gitd.gov.pl/cms/o-nas/mapa-urzadzen',
-  'https://canard.gitd.gov.pl/cms/web/guest/o-nas/mapa-urzadzen',
-  'https://www.canard.gitd.gov.pl/cms/web/guest/o-nas/mapa-urzadzen',
-  'https://canard.gitd.gov.pl/mapa',
-];
-
-/** Obiekty z położeniem w Polsce z dowolnego JSON-a (różne nazwy pól). */
-export function devicesFromJson(j) {
-  const out = [];
-  const key = (o, re) => Object.keys(o).find((k) => re.test(k));
-  const walk = (v, depth) => {
-    if (depth > 8 || v == null) return;
-    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
-    if (typeof v !== 'object') return;
-    const kLat = key(v, /^(lat|latitude|szerokosc|y)$/i), kLng = key(v, /^(lng|lon|long|longitude|dlugosc|x)$/i);
-    let lat = kLat ? degrees(v[kLat]) : null, lng = kLng ? degrees(v[kLng]) : null;
-    if ((lat == null || lng == null) && Array.isArray(v.coordinates) && v.coordinates.length === 2) { lng = +v.coordinates[0]; lat = +v.coordinates[1]; }
-    if ((lat == null || lng == null) && v.geometry && Array.isArray(v.geometry.coordinates) && typeof v.geometry.coordinates[0] === 'number') { lng = +v.geometry.coordinates[0]; lat = +v.geometry.coordinates[1]; }
-    if (lat != null && lng != null && inPoland(lat, lng)) {
-      const p = v.properties && typeof v.properties === 'object' ? { ...v, ...v.properties } : v;
-      const txt = norm(Object.values(p).filter((x) => typeof x === 'string' || typeof x === 'number').join(' | '));
-      const kCode = key(p, /kod|code|lokalizac|^id$|symbol|nazwa/i);
-      const kLim = key(p, /limit|ograniczen|predkosc|speed/i);
-      const code = kCode ? String(p[kCode]) : '';
-      const kind = /\.O\.\d/i.test(code) || /odcink|section|opp/.test(txt) ? 'section' : /\.C\.\d/i.test(code) || /czerwon|redlight|red light|swiatl|przejazd/.test(txt) ? 'redlight' : /mobil/.test(txt) ? 'skip' : 'camera';
-      if (kind !== 'skip') { const lim = kLim ? num(p[kLim]) : null; out.push({ kind, lat, lng, end: null, limit: lim && lim >= 20 && lim <= 140 ? Math.round(lim) : null, road: '', code, sheet: 'canard' }); }
-      return;
-    }
-    for (const x of Object.values(v)) walk(x, depth + 1);
-  };
-  walk(j, 0);
-  return out;
-}
-
-/** Skrypty aplikacji mapy (main + chunk-*.js) -> adresy, które wyglądają na API danych. */
-async function canardScripts(pageUrl, html, probe) {
-  const base = new URL(pageUrl);
-  const queue = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map((m) => new URL(m[1], base).href);
-  const seen = new Set();
-  const found = new Set();
-  const snippets = [];
-  while (queue.length && seen.size < 40) {
-    const u = queue.shift();
-    if (seen.has(u)) continue;
-    seen.add(u);
-    let js = '';
-    try { js = await (await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30000) })).text(); } catch { continue; }
-    for (const m of js.matchAll(/["'`](\.?\/?chunk-[A-Za-z0-9_-]+\.js)["'`]/g)) queue.push(new URL(m[1], u).href);
-    for (const key of ['/api/access/authtoken', '/api/access/authlogin', '/api/fotoradar/pp', '/api/punkt', '/api/layer/', 'basePath', 'Authorization']) {
-      let i = js.indexOf(key), n = 0;
-      while (i >= 0 && n < 2 && snippets.length < 30) { snippets.push({ file: u.split('/').pop(), key, code: js.slice(Math.max(0, i - 350), i + 450) }); i = js.indexOf(key, i + key.length); n++; }
-    }
-    for (const m of js.matchAll(/["'`]((?:https?:\/\/[^"'`\s]+)|(?:\/?(?:api|rest|services?|backend|data|assets)\/[^"'`\s]*))["'`]/gi)) {
-      const v = m[1];
-      if (/\.(css|png|jpe?g|svg|ico|woff2?|ttf)(\?|$)/i.test(v) || /w3\.org|angular\.io|github\.com|googleapis\.com\/css/i.test(v)) continue;
-      found.add(v);
-    }
-  }
-  probe.scripts = [...seen];
-  probe.apiCandidates = [...found].slice(0, 120);
-  probe.snippets = snippets;
-  return [...found].map((v) => { try { return new URL(v, base).href; } catch { return null; } }).filter(Boolean);
-}
-
-async function canardItems(report) {
-  const probe = { source: 'canard', pages: [] };
-  report.push(probe);
-  const tried = new Set();
-  // 0. aplikacja mapy: skrypty -> adresy API -> dane z położeniem
-  try {
-    const mapUrl = 'https://canard.gitd.gov.pl/mapa';
-    const html = await (await fetch(mapUrl, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30000) })).text();
-    const cands = await canardScripts(mapUrl, html, probe);
-    // anonimowy token (mapa pyta o niego przy starcie), potem warstwy urządzeń z tym tokenem
-    const tok = { tried: [] };
-    probe.token = tok;
-    let token = null;
-    for (const [method, body] of [['POST', '{}'], ['GET', null], ['POST', JSON.stringify({ login: 'anonymous' })]]) {
-      try {
-        const r = await fetch('https://canard.gitd.gov.pl/api/access/authtoken', { method, headers: { 'user-agent': UA, accept: 'application/json', 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(20000) });
-        const t = await r.text();
-        tok.tried.push({ method, status: r.status, type: r.headers.get('content-type'), head: t.slice(0, 300) });
-        try { const j = JSON.parse(t); token = j.token || j.access_token || j.accessToken || j.jwt || (typeof j === 'string' ? j : null); } catch { if (/^[A-Za-z0-9._-]{20,}$/.test(t.trim())) token = t.trim(); }
-        if (token) break;
-      } catch (e) { tok.tried.push({ method, error: e.message }); }
-    }
-    for (const path of ['/api/fotoradar/pp', '/api/fotoradar/po', '/api/fotoradar/pc', '/api/punkt', '/api/find']) {
-      for (const auth of token ? [`Bearer ${token}`, token] : [null]) {
-        try {
-          const h = { 'user-agent': UA, accept: 'application/json' };
-          if (auth) h.authorization = auth;
-          const r = await fetch('https://canard.gitd.gov.pl' + path, { headers: h, signal: AbortSignal.timeout(30000) });
-          const t = await r.text();
-          let found = [];
-          try { found = devicesFromJson(JSON.parse(t)); } catch { /* nie JSON */ }
-          (probe.fetched = probe.fetched || []).push({ url: path, auth: !!auth, status: r.status, type: r.headers.get('content-type'), length: t.length, devices: found.length, head: t.slice(0, 300) });
-          if (found.length > 50) { probe.used = path; return found; }
-        } catch (e) { (probe.fetched = probe.fetched || []).push({ url: path, error: e.message }); }
-      }
-    }
-    for (const full of cands.filter((u) => /api|rest|service|data|urzadz|device|marker|map|lokaliz|json/i.test(u)).slice(0, 40)) {
-      if (tried.has(full)) continue;
-      tried.add(full);
-      try {
-        const r = await fetch(full, { headers: { 'user-agent': UA, accept: 'application/json,*/*' }, signal: AbortSignal.timeout(30000) });
-        const t = await r.text();
-        let found = [];
-        try { found = devicesFromJson(JSON.parse(t)); } catch { /* nie JSON */ }
-        (probe.fetched = probe.fetched || []).push({ url: full, status: r.status, type: r.headers.get('content-type'), length: t.length, devices: found.length, head: t.slice(0, 300) });
-        if (found.length > 50) { probe.used = full; return found; }
-      } catch (e) { (probe.fetched = probe.fetched || []).push({ url: full, error: e.message }); }
-    }
-  } catch (e) { probe.appError = e.message; }
-  for (const page of CANARD_PAGES) {
-    let html = '', status = 0, finalUrl = page;
-    try {
-      const r = await fetch(page, { headers: { 'user-agent': UA, accept: 'text/html,application/json' }, signal: AbortSignal.timeout(30000), redirect: 'follow' });
-      status = r.status; finalUrl = r.url; html = await r.text();
-    } catch (e) { probe.pages.push({ page, error: e.message }); continue; }
-    const base = new URL(finalUrl);
-    const urls = [...new Set([...html.matchAll(/(?:src|href|url|data-[a-z-]+)\s*[=:]\s*["']([^"'\s>]+)["']/gi)].map((m) => m[1])
-      .concat([...html.matchAll(/["']((?:https?:)?\/[^"'\s]*(?:json|geojson|resource|p_p_resource_id|marker|kml|csv|xlsx|api|mapa|map)[^"'\s]*)["']/gi)].map((m) => m[1])))];
-    const interesting = urls.filter((u) => /json|geojson|resource|marker|kml|csv|xlsx|api|mapa|map|devices|urzadz/i.test(u)).slice(0, 80);
-    probe.pages.push({ page, status, finalUrl, length: html.length, interesting, title: (html.match(/<title>([^<]*)/i) || [])[1] || '' });
-    // wbudowane dane
-    for (const m of html.matchAll(/(\[\s*\{[^<]{200,}?\}\s*\])/g)) {
-      try { const found = devicesFromJson(JSON.parse(m[1])); if (found.length > 50) { probe.inline = found.length; return found; } } catch { /* nie JSON */ }
-    }
-    for (const u of interesting) {
-      let full;
-      try { full = new URL(u.replace(/&amp;/g, '&'), base).href; } catch { continue; }
-      if (tried.has(full) || /\.(css|png|jpe?g|svg|ico|woff2?)(\?|$)/i.test(full)) continue;
-      tried.add(full);
-      if (tried.size > 40) break;
-      try {
-        const r = await fetch(full, { headers: { 'user-agent': UA, accept: 'application/json,*/*' }, signal: AbortSignal.timeout(30000) });
-        const t = await r.text();
-        let found = [];
-        try { found = devicesFromJson(JSON.parse(t)); } catch { /* nie JSON */ }
-        (probe.fetched = probe.fetched || []).push({ url: full, status: r.status, type: r.headers.get('content-type'), length: t.length, devices: found.length, head: t.slice(0, 300) });
-        if (found.length > 50) { probe.used = full; return found; }
-      } catch (e) { (probe.fetched = probe.fetched || []).push({ url: full, error: e.message }); }
-    }
-  }
-  return [];
-}
+// Mapa urządzeń CANARD (canard.gitd.gov.pl/mapa) wymaga logowania i odrzuca zapytania spoza przeglądarki (sprawdzone
+// 20.12.2026: /api/fotoradar/pp, /api/punkt itd. – strona zastępcza zamiast danych). Nie obchodzimy tego – źródła
+// oficjalne to wykaz z dane.gov.pl (GITD, co pół roku, najnowszy wybierany sam) i załącznik XLSX z nomando.pl.
 
 /** Ta sama lokalizacja z kilku oficjalnych źródeł: zostaje wpis z najnowszego (po kodzie albo do 40 m, ten sam rodzaj). */
 export function mergeOfficial(lists) {
@@ -541,10 +393,7 @@ async function buildGitd() {
   const report = [];
   const lists = [];   // kolejność: najnowsze najpierw
   const sources = [];
-  // 1. mapa CANARD (bieżąca, co dobę)
-  try { const c = await canardItems(report); if (c.length) { lists.push(c); sources.push('canard'); console.log(`CANARD: ${c.length} punktów z mapy`); } else console.log('CANARD: nie znalazłem danych mapy (szczegóły w raporcie)'); }
-  catch (e) { console.warn(`CANARD: ${e.message}`); }
-  // 2. oficjalne pliki: dane.gov.pl i załącznik GITD (nomando.pl) – nowszy pierwszy
+  // oficjalne pliki: dane.gov.pl i załącznik GITD (nomando.pl) – nowszy pierwszy
   const files = [];
   try { const d = await daneGovUrl(report); if (d) files.push({ url: d.file, date: String(d.date).slice(0, 10), label: 'dane.gov.pl' }); } catch (e) { console.warn(`dane.gov.pl: ${e.message}`); report.push({ source: 'dane.gov.pl', error: e.message }); }
   const xurl = await findGitdUrl();

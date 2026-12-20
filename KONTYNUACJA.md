@@ -316,3 +316,10 @@ Koniec pliku. Po przeczytaniu i uruchomieniu testów: napisz właścicielowi kr�
 - app.js: przy karcie manewru zapisuje bieżące pasy w S.nav.pasyX5 ({ l: [{angles, on}], mij }) – te same, co pokazuje #m-lanes (manewr albo mijane skrzyżowanie).
 - x5.js: manewr dla X5 ma pola `pasy` ([[aktywny 0/1, kąty strzałek…], …]) i `pasyMij` (1 = mijane skrzyżowanie). X5 System 1.8 rysuje je na Starcie we wszystkich wyglądach.
 - test/browser/x5.py sprawdza kodowanie pasów.
+
+## 0.40.0 – dane o fotoradarach ze wszystkich darmowych źródeł (20.12.2026)
+- `tools/build-hazards.mjs` (co noc, hazards.yml): GITD z dwóch oficjalnych plików – załącznik XLSX z nomando.pl (najnowszy z `nomando.pl/dane/canard`, dziś 13.08.2026) i wykaz z dane.gov.pl (zbiór 4364, najnowszy zasób sam z API `api.dane.gov.pl/1.4/datasets/4364/resources`, dziś stan 30.06.2026; CSV w Windows-1250, przecinek dziesiętny, osobne kolumny „Szerokość/Długość geograficzna – początek/koniec”). `mergeOfficial`: nowsze źródło wygrywa, scalanie tylko między źródłami (po kodzie lokalizacji, kamery do 40 m; punkty odcinkowych tylko po kodzie). `tidyOfficial`: ten sam odcinek z dwóch plików (końce do 400 m) raz; samotne punkty odcinkowych przy końcu odcinka – usunięte. Wynik: 545 fotoradarów, 70 kamer na czerwonym, 154 odcinki (było 110).
+- OSM: fotoradary bez `maxspeed` dostają limit najbliższej drogi do 30 m (`limitsFromRoads`, paczki po 25, pole `limitFrom: 'road'`).
+- Mapa CANARD (canard.gitd.gov.pl/mapa, Angular; API /api/fotoradar/pp|po|pc, /api/punkt) wymaga tokenu z /api/access/authlogin i dla zapytań spoza przeglądarki zwraca stronę zastępczą – NIE obchodzimy, nie odpytujemy.
+- Nowe źródło w aplikacji: `CONFIG.x5ReportsUrl` = Serwer X5 `/x5-api/zgloszenia.json` – fotoradary zgłoszone w radiu X5 System (przytrzymanie palca na mapie), warstwa po GITD w `mergeSources`. Gdy serwer X5 nie jest zainstalowany – po prostu brak warstwy.
+- X5 System 1.10 bierze te same pliki (`data/hazards.*.json` z GitHuba) do ostrzeżeń bez prowadzenia i bez internetu.
