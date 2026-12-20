@@ -1,6 +1,7 @@
 // Buduje pliki z fotoradarami i odcinkowymi pomiarami dla całej Polski:
 //   data/hazards.osm.json  – z OpenStreetMap (jedno zapytanie Overpass o cały kraj)
-//   data/hazards.gitd.json – z oficjalnego wykazu lokalizacji urządzeń GITD/CANARD (załącznik XLSX)
+//   data/hazards.gitd.json – z oficjalnych źródeł GITD/CANARD: mapa urządzeń CANARD (gdy da się ją odczytać),
+//                            najnowszy wykaz z dane.gov.pl i załącznik XLSX z nomando.pl – najnowsze wygrywa
 // Uruchamiane codziennie przez GitHub Actions (.github/workflows/hazards.yml), bo tylko tam jest dostęp do tych serwerów.
 // Zasada bezpieczeństwa: nieudane źródło NIE nadpisuje poprzedniego pliku.
 
@@ -48,6 +49,7 @@ async function buildOsm() {
         const cameras = parsed.cameras.filter((c) => inPoland(c.lat, c.lng));
         console.log(`OSM: ${cameras.length} fotoradarów, ${parsed.sections.length} odcinków`);
         if (cameras.length + parsed.sections.length < 20) throw new Error('podejrzanie mało danych');
+        try { await limitsFromRoads(url, cameras); } catch (e) { console.warn(`OSM: limity z dróg: ${e.message}`); }
         return { generated: new Date().toISOString(), cameras, sections: parsed.sections };
       } catch (e) {
         lastErr = e;
@@ -57,6 +59,43 @@ async function buildOsm() {
     await sleep(20000 * (round + 1));
   }
   throw lastErr || new Error('OSM niedostępny');
+}
+
+/**
+ * Fotoradary z OSM bez „maxspeed” dostają limit najbliższej drogi (do 30 m), żeby ostrzeżenie mogło powiedzieć
+ * „ograniczenie do 70”. Jedno zapytanie Overpass na wszystkie takie punkty; błąd nie psuje reszty.
+ */
+async function limitsFromRoads(url, cameras) {
+  const todo = cameras.filter((c) => c.type === 'camera' && c.limit == null);
+  if (!todo.length) return;
+  const q = `[out:json][timeout:180];(${todo.map((c) => `way(around:30,${c.lat.toFixed(6)},${c.lng.toFixed(6)})["highway"]["maxspeed"];`).join('')});out tags geom;`;
+  const res = await fetch(url, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': UA },
+    body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(200000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const ways = ((await res.json()).elements || []).filter((w) => w.geometry && /^\d+$/.test(String(w.tags?.maxspeed || '')));
+  let n = 0;
+  for (const c of todo) {
+    let best = null, bd = 30;
+    for (const w of ways) {
+      for (let i = 1; i < w.geometry.length; i++) {
+        const d = segDist(c, w.geometry[i - 1], w.geometry[i]);
+        if (d < bd) { bd = d; best = w; }
+      }
+    }
+    if (best) { const v = +best.tags.maxspeed; if (v >= 20 && v <= 140) { c.limit = v; c.limitFrom = 'road'; n++; } }
+  }
+  console.log(`OSM: limit z drogi dla ${n} z ${todo.length} fotoradarów bez limitu`);
+}
+
+/** Odległość (m) punktu {lat,lng} od odcinka a-b ({lat,lon}) w lokalnym rzucie. */
+function segDist(p, a, b) {
+  const k = Math.cos(p.lat * Math.PI / 180) * 111320, m = 110540;
+  const ax = (a.lon - p.lng) * k, ay = (a.lat - p.lat) * m, bx = (b.lon - p.lng) * k, by = (b.lat - p.lat) * m;
+  const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+  return Math.hypot(ax + t * dx, ay + t * dy);
 }
 
 // ---------- GITD ----------
@@ -226,29 +265,153 @@ export function toHazards(items) {
   return { cameras, sections };
 }
 
-async function buildGitd() {
-  const url = await findGitdUrl();
-  console.log(`GITD: pobieram ${url}`);
+/** Arkusz XLSX/CSV z wykazem lokalizacji -> pozycje (wspólne dla wszystkich oficjalnych plików). */
+async function sheetItems(url, report, label) {
   const res = await fetch(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(120000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
   const XLSX = (await import('xlsx')).default || (await import('xlsx'));
-  const wb = XLSX.read(buf, { type: 'buffer' });
+  const wb = XLSX.read(buf, { type: 'buffer', codepage: 65001 });
   const all = [];
-  const report = [];
   for (const name of wb.SheetNames) {
-    if (/zdemont|nieaktyw|archiw/i.test(name)) { console.log(`GITD: pomijam arkusz „${name}”`); continue; }
+    if (/zdemont|nieaktyw|archiw/i.test(name)) { console.log(`${label}: pomijam arkusz „${name}”`); continue; }
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: true });
     const { items, skipped, header } = parseGitdRows(rows, name);
-    console.log(`GITD: arkusz „${name}”: ${rows.length} wierszy, ${items.length} z położeniem, ${skipped} bez; nagłówki: ${JSON.stringify(header)}`);
-    report.push({ sheet: name, rows: rows.length, parsed: items.length, skipped, header, sample: rows.slice(0, 6) });
+    console.log(`${label}: arkusz „${name}”: ${rows.length} wierszy, ${items.length} z położeniem, ${skipped} bez`);
+    report.push({ source: label, url, sheet: name, rows: rows.length, parsed: items.length, skipped, header, sample: rows.slice(0, 4) });
+    for (const it of items) it.src = label;
     all.push(...items);
   }
-  const { cameras, sections } = toHazards(all);
-  try { fs.writeFileSync(OUT('hazards.gitd.report.json'), JSON.stringify({ source: url, sheets: report }, null, 1)); } catch { /* raport pomocniczy */ }
-  console.log(`GITD: ${cameras.length} punktów, ${sections.length} odcinków`);
+  return all;
+}
+
+/** Najnowszy plik z wykazem urządzeń GITD w otwartych danych (dane.gov.pl, zbiór 4364, publikowany co pół roku). */
+async function daneGovUrl(report) {
+  const api = 'https://api.dane.gov.pl/1.4/datasets/4364/resources?per_page=50&sort=-data_date';
+  const res = await fetch(api, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(60000) });
+  if (!res.ok) throw new Error(`dane.gov.pl HTTP ${res.status}`);
+  const list = ((await res.json()).data || []).map((r) => ({
+    title: r.attributes?.title || '', date: r.attributes?.data_date || r.attributes?.created || '', format: r.attributes?.format || '',
+    file: r.attributes?.file_url || r.attributes?.download_url || r.links?.self,
+  })).filter((r) => /lokalizac/i.test(r.title) && /csv|xlsx?/i.test(r.format) && r.file);
+  list.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  report.push({ source: 'dane.gov.pl', candidates: list.slice(0, 5) });
+  return list[0] || null;
+}
+
+/**
+ * Mapa urządzeń CANARD (odświeżana co dobę). Adres danych mapy nie jest opisany, więc szukamy go na stronie mapy:
+ * odnośniki do JSON/zasobów i wbudowane tablice z położeniem. Wynik i wszystko, co znaleziono, idzie do raportu.
+ */
+const CANARD_PAGES = [
+  'https://canard.gitd.gov.pl/cms/o-nas/mapa-urzadzen',
+  'https://canard.gitd.gov.pl/cms/web/guest/o-nas/mapa-urzadzen',
+  'https://www.canard.gitd.gov.pl/cms/web/guest/o-nas/mapa-urzadzen',
+  'https://canard.gitd.gov.pl/mapa',
+];
+
+/** Obiekty z położeniem w Polsce z dowolnego JSON-a (różne nazwy pól). */
+export function devicesFromJson(j) {
+  const out = [];
+  const key = (o, re) => Object.keys(o).find((k) => re.test(k));
+  const walk = (v, depth) => {
+    if (depth > 8 || v == null) return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    if (typeof v !== 'object') return;
+    const kLat = key(v, /^(lat|latitude|szerokosc|y)$/i), kLng = key(v, /^(lng|lon|long|longitude|dlugosc|x)$/i);
+    let lat = kLat ? degrees(v[kLat]) : null, lng = kLng ? degrees(v[kLng]) : null;
+    if ((lat == null || lng == null) && Array.isArray(v.coordinates) && v.coordinates.length === 2) { lng = +v.coordinates[0]; lat = +v.coordinates[1]; }
+    if ((lat == null || lng == null) && v.geometry && Array.isArray(v.geometry.coordinates) && typeof v.geometry.coordinates[0] === 'number') { lng = +v.geometry.coordinates[0]; lat = +v.geometry.coordinates[1]; }
+    if (lat != null && lng != null && inPoland(lat, lng)) {
+      const p = v.properties && typeof v.properties === 'object' ? { ...v, ...v.properties } : v;
+      const txt = norm(Object.values(p).filter((x) => typeof x === 'string' || typeof x === 'number').join(' | '));
+      const kCode = key(p, /kod|code|lokalizac|^id$|symbol|nazwa/i);
+      const kLim = key(p, /limit|ograniczen|predkosc|speed/i);
+      const code = kCode ? String(p[kCode]) : '';
+      const kind = /\.O\.\d/i.test(code) || /odcink|section|opp/.test(txt) ? 'section' : /\.C\.\d/i.test(code) || /czerwon|redlight|red light|swiatl|przejazd/.test(txt) ? 'redlight' : /mobil/.test(txt) ? 'skip' : 'camera';
+      if (kind !== 'skip') { const lim = kLim ? num(p[kLim]) : null; out.push({ kind, lat, lng, end: null, limit: lim && lim >= 20 && lim <= 140 ? Math.round(lim) : null, road: '', code, sheet: 'canard' }); }
+      return;
+    }
+    for (const x of Object.values(v)) walk(x, depth + 1);
+  };
+  walk(j, 0);
+  return out;
+}
+
+async function canardItems(report) {
+  const probe = { source: 'canard', pages: [] };
+  report.push(probe);
+  const tried = new Set();
+  for (const page of CANARD_PAGES) {
+    let html = '', status = 0, finalUrl = page;
+    try {
+      const r = await fetch(page, { headers: { 'user-agent': UA, accept: 'text/html,application/json' }, signal: AbortSignal.timeout(30000), redirect: 'follow' });
+      status = r.status; finalUrl = r.url; html = await r.text();
+    } catch (e) { probe.pages.push({ page, error: e.message }); continue; }
+    const base = new URL(finalUrl);
+    const urls = [...new Set([...html.matchAll(/(?:src|href|url|data-[a-z-]+)\s*[=:]\s*["']([^"'\s>]+)["']/gi)].map((m) => m[1])
+      .concat([...html.matchAll(/["']((?:https?:)?\/[^"'\s]*(?:json|geojson|resource|p_p_resource_id|marker|kml|csv|xlsx|api|mapa|map)[^"'\s]*)["']/gi)].map((m) => m[1])))];
+    const interesting = urls.filter((u) => /json|geojson|resource|marker|kml|csv|xlsx|api|mapa|map|devices|urzadz/i.test(u)).slice(0, 80);
+    probe.pages.push({ page, status, finalUrl, length: html.length, interesting, title: (html.match(/<title>([^<]*)/i) || [])[1] || '' });
+    // wbudowane dane
+    for (const m of html.matchAll(/(\[\s*\{[^<]{200,}?\}\s*\])/g)) {
+      try { const found = devicesFromJson(JSON.parse(m[1])); if (found.length > 50) { probe.inline = found.length; return found; } } catch { /* nie JSON */ }
+    }
+    for (const u of interesting) {
+      let full;
+      try { full = new URL(u.replace(/&amp;/g, '&'), base).href; } catch { continue; }
+      if (tried.has(full) || /\.(css|png|jpe?g|svg|ico|woff2?)(\?|$)/i.test(full)) continue;
+      tried.add(full);
+      if (tried.size > 40) break;
+      try {
+        const r = await fetch(full, { headers: { 'user-agent': UA, accept: 'application/json,*/*' }, signal: AbortSignal.timeout(30000) });
+        const t = await r.text();
+        let found = [];
+        try { found = devicesFromJson(JSON.parse(t)); } catch { /* nie JSON */ }
+        (probe.fetched = probe.fetched || []).push({ url: full, status: r.status, type: r.headers.get('content-type'), length: t.length, devices: found.length, head: t.slice(0, 300) });
+        if (found.length > 50) { probe.used = full; return found; }
+      } catch (e) { (probe.fetched = probe.fetched || []).push({ url: full, error: e.message }); }
+    }
+  }
+  return [];
+}
+
+/** Ta sama lokalizacja z kilku oficjalnych źródeł: zostaje wpis z najnowszego (po kodzie albo do 40 m, ten sam rodzaj). */
+function mergeOfficial(lists) {
+  const out = [];
+  const hav = (a, b) => { const R = 6371000, r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+  for (const list of lists) {          // od najnowszego
+    for (const it of list) {
+      const dup = out.find((o) => (it.code && o.code && o.code === it.code) || (o.kind === it.kind && hav(o, it) < 40));
+      if (dup) { if (dup.limit == null && it.limit != null) dup.limit = it.limit; continue; }
+      out.push(it);
+    }
+  }
+  return out;
+}
+
+async function buildGitd() {
+  const report = [];
+  const lists = [];   // kolejność: najnowsze najpierw
+  const sources = [];
+  // 1. mapa CANARD (bieżąca, co dobę)
+  try { const c = await canardItems(report); if (c.length) { lists.push(c); sources.push('canard'); console.log(`CANARD: ${c.length} punktów z mapy`); } else console.log('CANARD: nie znalazłem danych mapy (szczegóły w raporcie)'); }
+  catch (e) { console.warn(`CANARD: ${e.message}`); }
+  // 2. oficjalne pliki: dane.gov.pl i załącznik GITD (nomando.pl) – nowszy pierwszy
+  const files = [];
+  try { const d = await daneGovUrl(report); if (d) files.push({ url: d.file, date: String(d.date).slice(0, 10), label: 'dane.gov.pl' }); } catch (e) { console.warn(`dane.gov.pl: ${e.message}`); report.push({ source: 'dane.gov.pl', error: e.message }); }
+  const xurl = await findGitdUrl();
+  files.push({ url: xurl, date: (xurl.match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || '', label: 'gitd-xlsx' });
+  files.sort((a, b) => b.date.localeCompare(a.date));
+  for (const f of files) {
+    try { const it = await sheetItems(f.url, report, `${f.label} ${f.date}`); if (it.length) { lists.push(it); sources.push(f.url); } }
+    catch (e) { console.warn(`${f.label}: ${e.message}`); report.push({ source: f.label, url: f.url, error: e.message }); }
+  }
+  const { cameras, sections } = toHazards(mergeOfficial(lists));
+  try { fs.writeFileSync(OUT('hazards.gitd.report.json'), JSON.stringify({ generated: new Date().toISOString(), sources, report }, null, 1)); } catch { /* raport pomocniczy */ }
+  console.log(`GITD: ${cameras.length} punktów, ${sections.length} odcinków (źródła: ${sources.join(', ')})`);
   if (cameras.length + sections.length < 50) throw new Error('podejrzanie mało danych z GITD (zmieniły się nagłówki?)');
-  return { generated: new Date().toISOString(), source: url, cameras, sections };
+  return { generated: new Date().toISOString(), source: sources.join(' + '), cameras, sections };
 }
 
 async function main() {
