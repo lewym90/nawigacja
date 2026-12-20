@@ -1,7 +1,104 @@
 {
- "source": "https://nomando.pl/canard/gitd-zal-1-lokalizacje-2026-08-13.xlsx",
- "sheets": [
+ "generated": "2026-12-20T13:59:30.708Z",
+ "sources": [
+  "https://nomando.pl/canard/gitd-zal-1-lokalizacje-2026-08-13.xlsx"
+ ],
+ "report": [
   {
+   "source": "canard",
+   "pages": [
+    {
+     "page": "https://canard.gitd.gov.pl/cms/o-nas/mapa-urzadzen",
+     "status": 200,
+     "finalUrl": "https://www.gov.pl/web/canard",
+     "length": 27393,
+     "interesting": [
+      "/web/canard/mapa-urzadzen",
+      "https://www.canard.gitd.gov.pl/mapa",
+      "http://mapy.geoportal.gov.pl"
+     ],
+     "title": "Strona główna - Centrum Automatycznego Nadzoru nad Ruchem Drogowym - Portal Gov.pl"
+    },
+    {
+     "page": "https://canard.gitd.gov.pl/cms/web/guest/o-nas/mapa-urzadzen",
+     "status": 200,
+     "finalUrl": "https://www.gov.pl/web/canard",
+     "length": 27393,
+     "interesting": [
+      "/web/canard/mapa-urzadzen",
+      "https://www.canard.gitd.gov.pl/mapa",
+      "http://mapy.geoportal.gov.pl"
+     ],
+     "title": "Strona główna - Centrum Automatycznego Nadzoru nad Ruchem Drogowym - Portal Gov.pl"
+    },
+    {
+     "page": "https://www.canard.gitd.gov.pl/cms/web/guest/o-nas/mapa-urzadzen",
+     "status": 200,
+     "finalUrl": "https://www.gov.pl/web/canard",
+     "length": 27393,
+     "interesting": [
+      "/web/canard/mapa-urzadzen",
+      "https://www.canard.gitd.gov.pl/mapa",
+      "http://mapy.geoportal.gov.pl"
+     ],
+     "title": "Strona główna - Centrum Automatycznego Nadzoru nad Ruchem Drogowym - Portal Gov.pl"
+    },
+    {
+     "page": "https://canard.gitd.gov.pl/mapa",
+     "status": 200,
+     "finalUrl": "https://canard.gitd.gov.pl/mapa",
+     "length": 10330,
+     "interesting": [],
+     "title": ""
+    }
+   ],
+   "fetched": [
+    {
+     "url": "https://www.gov.pl/web/canard/mapa-urzadzen",
+     "status": 200,
+     "type": "text/html; charset=UTF-8",
+     "length": 10330,
+     "devices": 0,
+     "head": "<!doctype html>\n<html lang=\"pl\" data-beasties-container>\n  <head>\n    <meta charset=\"utf-8\">\n    <title></title>\n    <base href=\"/\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    <link rel=\"icon\" type=\"image/x-icon\" href=\"favicon.ico\">\n  <style>:root{--ol-background-co"
+    },
+    {
+     "url": "https://www.canard.gitd.gov.pl/mapa",
+     "status": 200,
+     "type": "text/html; charset=UTF-8",
+     "length": 10330,
+     "devices": 0,
+     "head": "<!doctype html>\n<html lang=\"pl\" data-beasties-container>\n  <head>\n    <meta charset=\"utf-8\">\n    <title></title>\n    <base href=\"/\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    <link rel=\"icon\" type=\"image/x-icon\" href=\"favicon.ico\">\n  <style>:root{--ol-background-co"
+    },
+    {
+     "url": "http://mapy.geoportal.gov.pl/",
+     "status": 200,
+     "type": "text/html",
+     "length": 10211,
+     "devices": 0,
+     "head": "\r\n\r\n<!DOCTYPE html>\r\n<html>\r\n\r\n<head>\r\n\t<meta http-equiv=\"X-UA-Compatible\" content=\"IE=EmulateIE7; IE=EDGE\">\r\n\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\r\n\r\n\t<meta charset=\"UTF-8\">\r\n\t<meta http-equiv=\"Cache-Control\" content=\"No-Cache, max-age=0, no-store, must-revalidate\""
+    }
+   ]
+  },
+  {
+   "source": "dane.gov.pl",
+   "candidates": [
+    {
+     "title": "Dane dotyczące urządzeń rejestrujących w tym ich lokalizacji (stan na 30.06.2026 r.)",
+     "date": "2026-06-30",
+     "format": "csv",
+     "file": "https://api.dane.gov.pl/media/resources/20261119/Dane_dotycz%C4%85ce_urz%C4%85dze%C5%84_rejestruj%C4%85cych_w_tym_ich_lokalizacji_30_czerwca_2026.csv"
+    },
+    {
+     "title": "Dane dotyczące urządzeń rejestrujących w tym ich lokalizacji (stan na 29.12.2025 r.)",
+     "date": "2025-12-29",
+     "format": "csv",
+     "file": "https://api.dane.gov.pl/media/resources/20251229/.Dane_dotycz%C4%85ce_urz%C4%85dze%C5%84_rejestruj%C4%85cych_w_tym_ich_lokalizacji.csv"
+    }
+   ]
+  },
+  {
+   "source": "gitd-xlsx 2026-08-13",
+   "url": "https://nomando.pl/canard/gitd-zal-1-lokalizacje-2026-08-13.xlsx",
    "sheet": "czerwone światło",
    "rows": 70,
    "parsed": 69,
@@ -81,40 +178,12 @@
      "DK",
      "53.1404166666667 23.2508055555556",
      45268
-    ],
-    [
-     "SLA.C.003",
-     "czerwone światło",
-     "śląskie",
-     "Bielsko-Biała",
-     "Bielsko-Biała",
-     "Bielsko-Biała",
-     "Eugeniusza Kwiatkowskiego, Sarni Stok, Warszawska",
-     "DP",
-     "",
-     "",
-     "DP",
-     "49.8393111111111 19.0377944444444",
-     44937
-    ],
-    [
-     "PDZ.C.006",
-     "czerwone światło",
-     "dolnośląskie",
-     "bolesławiecki",
-     "Bolesławiec",
-     "Bolesławiec",
-     "al. Tysiąclecia, Ul. Asnyka, Ul. Bolesława Chrobrego, Ul. Spółdzielcza",
-     363,
-     0,
-     0,
-     "DW",
-     "51.2615361111111 15.5758444444444",
-     45215
     ]
    ]
   },
   {
+   "source": "gitd-xlsx 2026-08-13",
+   "url": "https://nomando.pl/canard/gitd-zal-1-lokalizacje-2026-08-13.xlsx",
    "sheet": "punktowe",
    "rows": 536,
    "parsed": 535,
@@ -204,44 +273,12 @@
      40,
      "54.4770833333333 18.3673888888889",
      45272
-    ],
-    [
-     "CAN.1.096",
-     "punktowe",
-     "mazowieckie",
-     "Góra Kalwaria",
-     "piaseczyński",
-     "Brześce",
-     "Wilanowska 40",
-     724,
-     21,
-     564,
-     "DW",
-     40,
-     40,
-     "52.03 21.1846666666667",
-     44455
-    ],
-    [
-     "PDZ.2.101",
-     "punktowe",
-     "dolnośląskie",
-     "Miłkowice",
-     "legnicki",
-     "Gniewomirowice",
-     "",
-     94,
-     20,
-     897,
-     "DK",
-     40,
-     40,
-     "51.2245833 16.06911111111111",
-     46056
     ]
    ]
   },
   {
+   "source": "gitd-xlsx 2026-08-13",
+   "url": "https://nomando.pl/canard/gitd-zal-1-lokalizacje-2026-08-13.xlsx",
    "sheet": "odcinkowe",
    "rows": 229,
    "parsed": 228,
@@ -331,40 +368,121 @@
      70,
      "53.0480555555556 22.9725277777778",
      45274
+    ]
+   ]
+  },
+  {
+   "source": "dane.gov.pl 2026-06-30",
+   "url": "https://api.dane.gov.pl/media/resources/20261119/Dane_dotycz%C4%85ce_urz%C4%85dze%C5%84_rejestruj%C4%85cych_w_tym_ich_lokalizacji_30_czerwca_2026.csv",
+   "sheet": "Sheet1",
+   "rows": 749,
+   "parsed": 0,
+   "skipped": 748,
+   "header": [
+    "Rodzaj urz�dzenia",
+    "Gmina",
+    "Powiat",
+    "Wojew�dztwo",
+    "Miejscowo��",
+    "Ulica i numer posesji",
+    "Nr drogi",
+    "Km drogi",
+    "Hm drogi",
+    "Kategoria drogi",
+    "kod lokalizacji",
+    "Typ urz�dzenia",
+    "Numer seryjny",
+    "D�ugo�� odcinka kierunek P-T [m]",
+    "D�ugo�� odcinka kierunek T-P[m]",
+    "Szeroko�� geograficzna - pocz�tek",
+    "D�ugo�� geograficzna - pocz�tek",
+    "Szeroko�� geograficzna - koniec",
+    "D�ugo�� geograficzna - koniec"
+   ],
+   "sample": [
+    [
+     "Rodzaj urz�dzenia",
+     "Gmina",
+     "Powiat",
+     "Wojew�dztwo",
+     "Miejscowo��",
+     "Ulica i numer posesji",
+     "Nr drogi",
+     "Km drogi",
+     "Hm drogi",
+     "Kategoria drogi",
+     "kod lokalizacji",
+     "Typ urz�dzenia",
+     "Numer seryjny",
+     "D�ugo�� odcinka kierunek P-T [m]",
+     "D�ugo�� odcinka kierunek T-P[m]",
+     "Szeroko�� geograficzna - pocz�tek",
+     "D�ugo�� geograficzna - pocz�tek",
+     "Szeroko�� geograficzna - koniec",
+     "D�ugo�� geograficzna - koniec"
     ],
     [
-     "PNW.O.2.006",
-     "koniec OPP",
-     "podlaskie",
-     "białostocki",
-     "Łapy",
-     "Baciuty-Łupianka Stara",
-     "",
-     678,
-     26,
-     200,
-     "DW",
-     90,
-     70,
-     "53.0414444444444 22.8488888888889",
-     45274
-    ],
-    [
-     "PLD.O.2.008",
-     "początek OPP",
-     "świętokrzyskie",
-     "kielecki",
-     "Zagnańsk",
-     "Barcza - Kajetanów",
-     "",
-     "S7",
-     3,
-     390,
+     "czerwone �wiat�o",
+     "Pszczyna",
+     "pszczy�ski",
+     "�L�SKIE",
+     "Pszczyna",
+     "G�rno�l�ska | M�czennik�w O�wi�cimskich ",
+     1,
+     584,
+     746,
      "DK",
-     120,
-     80,
-     "50.9534055555556 20.7055666666667",
-     46171
+     "SLA.C.005",
+     "NeuroCar Terminal RedLight 3",
+     "ncar-h-cpu-06b00130",
+     "",
+     "",
+     4997644444,
+     1895841667,
+     "",
+     ""
+    ],
+    [
+     "czerwone �wiat�o",
+     "Jelenia G�ra",
+     "Jelenia G�ra",
+     "DOLNO�L�SKIE",
+     "Jelenia G�ra",
+     "Grunwaldzka | Al. Ja Paw�a II ",
+     3,
+     465,
+     900,
+     "DK",
+     "PDZ.C.007",
+     "NeuroCar Terminal RedLight 3",
+     "ncar-h-cpu-06b00203",
+     "",
+     "",
+     5090852778,
+     1573626667,
+     "",
+     ""
+    ],
+    [
+     "czerwone �wiat�o",
+     "Wroc�aw",
+     "Wroc�aw",
+     "DOLNO�L�SKIE",
+     "Wroc�aw",
+     "G�dowianka |  Ostatnim Groszu | Bystrzycka ",
+     5,
+     359,
+     680,
+     "DK",
+     "PDZ.C.003",
+     "NeuroCar Terminal RedLight 3",
+     "ncar-h-cpu-06b00101",
+     "",
+     "",
+     5111975,
+     1697205556,
+     "",
+     ""
     ]
    ]
   }
