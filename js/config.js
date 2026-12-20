@@ -35,13 +35,14 @@ export const CONFIG = {
   // Pliki budowane codziennie przez GitHub Actions (tools/build-hazards.mjs): cała Polska, bez zapytań na żywo.
   staticOsmUrl: './data/hazards.osm.json',
   staticGitdUrl: './data/hazards.gitd.json',
+  x5ReportsUrl: 'https://188-68-247-201.sslip.io/x5-api/zgloszenia.json', // fotoradary zgłoszone z radia X5 System (przytrzymanie palca na mapie)
 
   // Środek startowy mapy: Lublin.
   center: [22.5684, 51.2465],
   zoom: 12,
 };
 
-export const APP_VERSION = '0.39.0';
+export const APP_VERSION = '0.40.0';
 
 export const STORAGE = { settings: 'nav.settings', lastDest: 'nav.lastDest' };
 

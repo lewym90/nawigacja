@@ -396,6 +396,7 @@ async function canardScripts(pageUrl, html, probe) {
   const queue = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map((m) => new URL(m[1], base).href);
   const seen = new Set();
   const found = new Set();
+  const snippets = [];
   while (queue.length && seen.size < 40) {
     const u = queue.shift();
     if (seen.has(u)) continue;
@@ -403,6 +404,10 @@ async function canardScripts(pageUrl, html, probe) {
     let js = '';
     try { js = await (await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30000) })).text(); } catch { continue; }
     for (const m of js.matchAll(/["'`](\.?\/?chunk-[A-Za-z0-9_-]+\.js)["'`]/g)) queue.push(new URL(m[1], u).href);
+    for (const key of ['/api/access/authtoken', '/api/access/authlogin', '/api/fotoradar/pp', '/api/punkt', '/api/layer/', 'basePath', 'Authorization']) {
+      let i = js.indexOf(key), n = 0;
+      while (i >= 0 && n < 2 && snippets.length < 30) { snippets.push({ file: u.split('/').pop(), key, code: js.slice(Math.max(0, i - 350), i + 450) }); i = js.indexOf(key, i + key.length); n++; }
+    }
     for (const m of js.matchAll(/["'`]((?:https?:\/\/[^"'`\s]+)|(?:\/?(?:api|rest|services?|backend|data|assets)\/[^"'`\s]*))["'`]/gi)) {
       const v = m[1];
       if (/\.(css|png|jpe?g|svg|ico|woff2?|ttf)(\?|$)/i.test(v) || /w3\.org|angular\.io|github\.com|googleapis\.com\/css/i.test(v)) continue;
@@ -411,6 +416,7 @@ async function canardScripts(pageUrl, html, probe) {
   }
   probe.scripts = [...seen];
   probe.apiCandidates = [...found].slice(0, 120);
+  probe.snippets = snippets;
   return [...found].map((v) => { try { return new URL(v, base).href; } catch { return null; } }).filter(Boolean);
 }
 
@@ -423,6 +429,33 @@ async function canardItems(report) {
     const mapUrl = 'https://canard.gitd.gov.pl/mapa';
     const html = await (await fetch(mapUrl, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30000) })).text();
     const cands = await canardScripts(mapUrl, html, probe);
+    // anonimowy token (mapa pyta o niego przy starcie), potem warstwy urządzeń z tym tokenem
+    const tok = { tried: [] };
+    probe.token = tok;
+    let token = null;
+    for (const [method, body] of [['POST', '{}'], ['GET', null], ['POST', JSON.stringify({ login: 'anonymous' })]]) {
+      try {
+        const r = await fetch('https://canard.gitd.gov.pl/api/access/authtoken', { method, headers: { 'user-agent': UA, accept: 'application/json', 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(20000) });
+        const t = await r.text();
+        tok.tried.push({ method, status: r.status, type: r.headers.get('content-type'), head: t.slice(0, 300) });
+        try { const j = JSON.parse(t); token = j.token || j.access_token || j.accessToken || j.jwt || (typeof j === 'string' ? j : null); } catch { if (/^[A-Za-z0-9._-]{20,}$/.test(t.trim())) token = t.trim(); }
+        if (token) break;
+      } catch (e) { tok.tried.push({ method, error: e.message }); }
+    }
+    for (const path of ['/api/fotoradar/pp', '/api/fotoradar/po', '/api/fotoradar/pc', '/api/punkt', '/api/find']) {
+      for (const auth of token ? [`Bearer ${token}`, token] : [null]) {
+        try {
+          const h = { 'user-agent': UA, accept: 'application/json' };
+          if (auth) h.authorization = auth;
+          const r = await fetch('https://canard.gitd.gov.pl' + path, { headers: h, signal: AbortSignal.timeout(30000) });
+          const t = await r.text();
+          let found = [];
+          try { found = devicesFromJson(JSON.parse(t)); } catch { /* nie JSON */ }
+          (probe.fetched = probe.fetched || []).push({ url: path, auth: !!auth, status: r.status, type: r.headers.get('content-type'), length: t.length, devices: found.length, head: t.slice(0, 300) });
+          if (found.length > 50) { probe.used = path; return found; }
+        } catch (e) { (probe.fetched = probe.fetched || []).push({ url: path, error: e.message }); }
+      }
+    }
     for (const full of cands.filter((u) => /api|rest|service|data|urzadz|device|marker|map|lokaliz|json/i.test(u)).slice(0, 40)) {
       if (tried.has(full)) continue;
       tried.add(full);
@@ -487,6 +520,23 @@ export function mergeOfficial(lists) {
   return out;
 }
 
+/**
+ * Ten sam odcinek z dwóch oficjalnych plików (inaczej postawione końce, do 400 m) zostaje raz – z nowszego źródła;
+ * samotny punkt odcinkowego obok końca odcinka (do 400 m) to ten sam pomiar, więc go nie dublujemy.
+ */
+export function tidyOfficial({ cameras, sections }) {
+  const R = 6371000, r = Math.PI / 180;
+  const d = (a, b) => { const x = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+  const secs = [];
+  for (const s of sections) {
+    const dup = secs.find((o) => (d(o.start, s.start) <= 400 && d(o.end, s.end) <= 400) || (d(o.start, s.end) <= 400 && d(o.end, s.start) <= 400));
+    if (dup) { if (dup.limit == null && s.limit != null) dup.limit = s.limit; continue; }
+    secs.push(s);
+  }
+  const cams = cameras.filter((c) => c.type !== 'section' || !secs.some((s) => d([c.lng, c.lat], s.start) <= 400 || d([c.lng, c.lat], s.end) <= 400));
+  return { cameras: cams, sections: secs };
+}
+
 async function buildGitd() {
   const report = [];
   const lists = [];   // kolejność: najnowsze najpierw
@@ -504,7 +554,9 @@ async function buildGitd() {
     try { const it = await sheetItems(f.url, report, `${f.label} ${f.date}`); if (it.length) { lists.push(it); sources.push(f.url); } }
     catch (e) { console.warn(`${f.label}: ${e.message}`); report.push({ source: f.label, url: f.url, error: e.message }); }
   }
-  const { cameras, sections } = toHazards(mergeOfficial(lists));
+  const raw = toHazards(mergeOfficial(lists));
+  const { cameras, sections } = tidyOfficial(raw);
+  report.push({ source: 'porządki', sectionsBefore: raw.sections.length, sectionsAfter: sections.length, pointsBefore: raw.cameras.length, pointsAfter: cameras.length });
   try { fs.writeFileSync(OUT('hazards.gitd.report.json'), JSON.stringify({ generated: new Date().toISOString(), sources, report }, null, 1)); } catch { /* raport pomocniczy */ }
   console.log(`GITD: ${cameras.length} punktów, ${sections.length} odcinków (źródła: ${sources.join(', ')})`);
   if (cameras.length + sections.length < 50) throw new Error('podejrzanie mało danych z GITD (zmieniły się nagłówki?)');

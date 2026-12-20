@@ -35,10 +35,10 @@ export function createHazardData(CONFIG, reports) {
     const get = async (u) => {
       try { const r = await fetch(u, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; }
     };
-    const [osm, gitd] = await Promise.all([get(CONFIG.staticOsmUrl), get(CONFIG.staticGitdUrl)]);
-    hd.static = { osm, gitd };
+    const [osm, gitd, x5] = await Promise.all([get(CONFIG.staticOsmUrl), get(CONFIG.staticGitdUrl), CONFIG.x5ReportsUrl ? get(CONFIG.x5ReportsUrl) : null]);
+    hd.static = { osm, gitd, x5 };
     const n = (x) => (x ? (x.cameras || []).length + (x.sections || []).length : 0);
-    hd.status = { ...hd.status, osmFile: n(osm), gitd: n(gitd) };
+    hd.status = { ...hd.status, osmFile: n(osm), gitd: n(gitd), x5: n(x5) };
   }
 
   // Publiczny Overpass odrzuca zbyt wiele zapytań naraz: dwa równoległe, z ponowieniami.
@@ -121,7 +121,7 @@ export function createHazardData(CONFIG, reports) {
 
   function allPoints() {
     const st = hd.static || {};
-    const merged = mergeSources([hd.osm, st.osm, st.gitd], hd.local);
+    const merged = mergeSources([hd.osm, st.osm, st.gitd, st.x5], hd.local);
     return { cameras: merged.cameras, sections: merged.sections };
   }
 
