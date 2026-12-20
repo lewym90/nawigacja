@@ -68,13 +68,30 @@ async function buildOsm() {
 async function limitsFromRoads(url, cameras) {
   const todo = cameras.filter((c) => c.type === 'camera' && c.limit == null);
   if (!todo.length) return;
-  const q = `[out:json][timeout:180];(${todo.map((c) => `way(around:30,${c.lat.toFixed(6)},${c.lng.toFixed(6)})["highway"]["maxspeed"];`).join('')});out tags geom;`;
-  const res = await fetch(url, {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': UA },
-    body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(200000),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const ways = ((await res.json()).elements || []).filter((w) => w.geometry && /^\d+$/.test(String(w.tags?.maxspeed || '')));
+  const ways = [];
+  let failed = 0;
+  for (let i = 0; i < todo.length; i += 25) {
+    const part = todo.slice(i, i + 25);
+    const q = `[out:json][timeout:90];(${part.map((c) => `way(around:30,${c.lat.toFixed(6)},${c.lng.toFixed(6)})["highway"]["maxspeed"];`).join('')});out tags geom;`;
+    let ok = false;
+    for (const u of [url, ...OVERPASS.filter((x) => x !== url)]) {
+      try {
+        const res = await fetch(u, {
+          method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': UA },
+          body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(100000),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const txt = await res.text();
+        if (!txt.trim().startsWith('{')) throw new Error('nie JSON (serwer zajęty)');
+        ways.push(...(JSON.parse(txt).elements || []).filter((w) => w.geometry && /^\d+$/.test(String(w.tags?.maxspeed || ''))));
+        ok = true;
+        break;
+      } catch (e) { await sleep(3000); }
+    }
+    if (!ok) failed++;
+    await sleep(1500);
+  }
+  if (failed) console.warn(`OSM: limity z dróg – ${failed} paczek się nie udało`);
   let n = 0;
   for (const c of todo) {
     let best = null, bd = 30;
@@ -161,7 +178,10 @@ export function parseGitdRows(rows, sheetName = '') {
   const cId = col(/^lokalizacj|kod|identyfik|^id$|^nr$|numer lok/);
   // współrzędne: osobne kolumny, jedna kolumna z parą albo (dla odcinków) początek i koniec
   const cLat = col(/szerok|^lat|wspolrzedna y|\by\b/);
-  const cLng = col(/dlugosc|^lon|^lng|wspolrzedna x|\bx\b/);
+  let cLng = col(/dlugosc geogr|^lon|^lng|wspolrzedna x|\bx\b/);
+  if (cLng < 0) cLng = col(/dlugosc(?!.*odcink)/);
+  const cLatE = col(/szerok.*(koniec|konc)/, [cLat]);
+  const cLngE = col(/dlugosc geogr.*(koniec|konc)/, [cLng]);
   const cPair = col(/wspolrzedn|wsp\.|gps|polozenie/, [cLat, cLng]);
   const cStart = col(/pocz|start|wjazd/);
   const cEnd = col(/koniec|konc|wyjazd|meta/);
@@ -179,7 +199,11 @@ export function parseGitdRows(rows, sheetName = '') {
     if (!pos && cPair >= 0) pos = pairCell(r[cPair]);
     let endPos = null;
     if (!pos && cStart >= 0) pos = pairCell(r[cStart]);
-    if (cEnd >= 0) endPos = pairCell(r[cEnd]);
+    if (cLatE >= 0 && cLngE >= 0) {
+      const a = degrees(r[cLatE]), b = degrees(r[cLngE]);
+      if (a != null && b != null) endPos = inPoland(a, b) ? { lat: a, lng: b } : inPoland(b, a) ? { lat: b, lng: a } : null;
+    }
+    if (!endPos && cEnd >= 0 && cEnd !== cLatE && cEnd !== cLngE) endPos = pairCell(r[cEnd]);
     if (!pos) { skipped++; continue; }
     const t = norm(cType >= 0 ? r[cType] : '');
     const code0 = cId >= 0 ? String(r[cId] ?? '').trim() : '';
@@ -265,14 +289,42 @@ export function toHazards(items) {
   return { cameras, sections };
 }
 
+/** Wiersz CSV (cudzysłowy, separator ; albo ,). Liczby zostają tekstem – „49,97644” czyta potem degrees(). */
+function splitCsv(line, sep) {
+  const out = [];
+  let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) { if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { out.push(cur.trim()); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
 /** Arkusz XLSX/CSV z wykazem lokalizacji -> pozycje (wspólne dla wszystkich oficjalnych plików). */
 async function sheetItems(url, report, label) {
   const res = await fetch(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(120000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
-  const XLSX = (await import('xlsx')).default || (await import('xlsx'));
-  const wb = XLSX.read(buf, { type: 'buffer', codepage: 65001 });
   const all = [];
+  if (/\.csv(\?|$)/i.test(url) || !(buf[0] === 0x50 && buf[1] === 0x4b)) {   // CSV (nie ZIP/XLSX)
+    let txt = new TextDecoder('utf-8').decode(buf);
+    if (txt.includes('\ufffd')) txt = new TextDecoder('windows-1250').decode(buf);
+    const lines = txt.replace(/^\ufeff/, '').split(/\r?\n/).filter((l) => l.trim());
+    const sep = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : ',';
+    const rows = lines.map((l) => splitCsv(l, sep));
+    const { items, skipped, header } = parseGitdRows(rows, 'csv');
+    console.log(`${label}: CSV: ${rows.length} wierszy, ${items.length} z położeniem, ${skipped} bez`);
+    report.push({ source: label, url, sheet: 'csv', rows: rows.length, parsed: items.length, skipped, header, sample: rows.slice(0, 3) });
+    for (const it of items) it.src = label;
+    all.push(...items);
+    return all;
+  }
+  const XLSX = (await import('xlsx')).default || (await import('xlsx'));
+  const wb = XLSX.read(buf, { type: 'buffer' });
   for (const name of wb.SheetNames) {
     if (/zdemont|nieaktyw|archiw/i.test(name)) { console.log(`${label}: pomijam arkusz „${name}”`); continue; }
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: true });
@@ -338,10 +390,52 @@ export function devicesFromJson(j) {
   return out;
 }
 
+/** Skrypty aplikacji mapy (main + chunk-*.js) -> adresy, które wyglądają na API danych. */
+async function canardScripts(pageUrl, html, probe) {
+  const base = new URL(pageUrl);
+  const queue = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map((m) => new URL(m[1], base).href);
+  const seen = new Set();
+  const found = new Set();
+  while (queue.length && seen.size < 40) {
+    const u = queue.shift();
+    if (seen.has(u)) continue;
+    seen.add(u);
+    let js = '';
+    try { js = await (await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30000) })).text(); } catch { continue; }
+    for (const m of js.matchAll(/["'`](\.?\/?chunk-[A-Za-z0-9_-]+\.js)["'`]/g)) queue.push(new URL(m[1], u).href);
+    for (const m of js.matchAll(/["'`]((?:https?:\/\/[^"'`\s]+)|(?:\/?(?:api|rest|services?|backend|data|assets)\/[^"'`\s]*))["'`]/gi)) {
+      const v = m[1];
+      if (/\.(css|png|jpe?g|svg|ico|woff2?|ttf)(\?|$)/i.test(v) || /w3\.org|angular\.io|github\.com|googleapis\.com\/css/i.test(v)) continue;
+      found.add(v);
+    }
+  }
+  probe.scripts = [...seen];
+  probe.apiCandidates = [...found].slice(0, 120);
+  return [...found].map((v) => { try { return new URL(v, base).href; } catch { return null; } }).filter(Boolean);
+}
+
 async function canardItems(report) {
   const probe = { source: 'canard', pages: [] };
   report.push(probe);
   const tried = new Set();
+  // 0. aplikacja mapy: skrypty -> adresy API -> dane z położeniem
+  try {
+    const mapUrl = 'https://canard.gitd.gov.pl/mapa';
+    const html = await (await fetch(mapUrl, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30000) })).text();
+    const cands = await canardScripts(mapUrl, html, probe);
+    for (const full of cands.filter((u) => /api|rest|service|data|urzadz|device|marker|map|lokaliz|json/i.test(u)).slice(0, 40)) {
+      if (tried.has(full)) continue;
+      tried.add(full);
+      try {
+        const r = await fetch(full, { headers: { 'user-agent': UA, accept: 'application/json,*/*' }, signal: AbortSignal.timeout(30000) });
+        const t = await r.text();
+        let found = [];
+        try { found = devicesFromJson(JSON.parse(t)); } catch { /* nie JSON */ }
+        (probe.fetched = probe.fetched || []).push({ url: full, status: r.status, type: r.headers.get('content-type'), length: t.length, devices: found.length, head: t.slice(0, 300) });
+        if (found.length > 50) { probe.used = full; return found; }
+      } catch (e) { (probe.fetched = probe.fetched || []).push({ url: full, error: e.message }); }
+    }
+  } catch (e) { probe.appError = e.message; }
   for (const page of CANARD_PAGES) {
     let html = '', status = 0, finalUrl = page;
     try {
@@ -377,16 +471,19 @@ async function canardItems(report) {
 }
 
 /** Ta sama lokalizacja z kilku oficjalnych źródeł: zostaje wpis z najnowszego (po kodzie albo do 40 m, ten sam rodzaj). */
-function mergeOfficial(lists) {
+export function mergeOfficial(lists) {
   const out = [];
   const hav = (a, b) => { const R = 6371000, r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
-  for (const list of lists) {          // od najnowszego
+  const base = (c) => String(c || '').trim().toUpperCase();
+  lists.forEach((list, li) => {        // od najnowszego; w obrębie jednego źródła nic nie scalamy
+    const prev = out.slice();
     for (const it of list) {
-      const dup = out.find((o) => (it.code && o.code && o.code === it.code) || (o.kind === it.kind && hav(o, it) < 40));
-      if (dup) { if (dup.limit == null && it.limit != null) dup.limit = it.limit; continue; }
+      const dup = prev.find((o) => (it.code && o.code && base(o.code) === base(it.code))
+        || (it.kind !== 'section' && o.kind === it.kind && hav(o, it) < 40));
+      if (dup) { if (dup.limit == null && it.limit != null) dup.limit = it.limit; if (!dup.end && it.end) dup.end = it.end; continue; }
       out.push(it);
     }
-  }
+  });
   return out;
 }
 
