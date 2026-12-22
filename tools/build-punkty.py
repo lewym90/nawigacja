@@ -25,7 +25,7 @@ def kategorie(t):
     if a == 'compressed_air' or (a == 'fuel' and t.get('compressed_air') == 'yes'): k.append('kompresor')
     if a == 'vehicle_inspection': k.append('przeglad')
     if a == 'parking' and t.get('access') not in ZAMKNIETE and parking(t): k.append('parking')
-    if t.get('highway') in ('rest_area', 'services'): k.append('mop')
+    if t.get('highway') == 'services' or (t.get('highway') == 'rest_area' and (t.get('name') or t.get('toilets') == 'yes')): k.append('mop')   # bez bezimiennych zatoczek
     if a == 'toilets' and t.get('access') not in ZAMKNIETE: k.append('wc')
     if a == 'restaurant': k.append('restauracja')
     if a == 'fast_food': k.append('fastfood')

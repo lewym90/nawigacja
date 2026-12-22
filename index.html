@@ -33,6 +33,7 @@
   <div class="search-row">
     <span id="search-ico"></span>
     <input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="Dokąd jedziemy?" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Wpisz adres lub miejsce">
+    <button id="btn-mic" class="icon-btn" aria-label="Powiedz, dokąd jedziemy" hidden></button>
     <button id="btn-menu" class="icon-btn" aria-label="Menu"></button>
   </div>
   <ul id="results" hidden></ul>
@@ -67,7 +68,8 @@
   <button id="btn-locate" class="fab" aria-label="Moja pozycja"></button>
   <button id="btn-report" class="fab gold" aria-label="Zgłoś zdarzenie" hidden></button>
   <button id="btn-sound" class="fab" aria-label="Głos" hidden></button>
-  <button id="btn-fuel" class="fab" aria-label="Stacje paliw" hidden></button>
+  <button id="btn-fuel" class="fab" aria-label="Po drodze: stacje, jedzenie, parkingi" hidden></button>
+  <button id="btn-mic-nav" class="fab" aria-label="Powiedz polecenie" hidden></button>
   <button id="btn-quick" class="fab" aria-label="Szybkie ustawienia" hidden></button>
 </div>
 
@@ -130,12 +132,12 @@
 </section>
 <button id="trip-stop" class="resume" hidden>Zatrzymaj przelot</button>
 
-<!-- Stacje paliw przed nami z kosztem objazdu -->
-<section id="fuel" class="panel" hidden>
+<!-- W pobliżu / po drodze: stacje, parkingi, jedzenie… (js/poblize.js) -->
+<section id="poi" class="panel" hidden>
   <div class="grab"></div>
-  <div class="p-title"><b>Stacje paliw przed Tobą</b><button id="btn-fuel-x" class="icon-btn" aria-label="Zamknij"></button></div>
-  <div id="fuel-list"></div>
-  <p class="fine">Koszt objazdu to realna różnica czasu dojazdu do celu przez stację, liczona po drogach.</p>
+  <div class="p-title"><b id="poi-tytul">W pobliżu</b><button id="btn-poi-x" class="icon-btn" aria-label="Zamknij"></button></div>
+  <div id="poi-kat" class="kat"></div>
+  <div id="poi-list"></div>
 </section>
 
 <!-- Poprawka trasy w wybranym miejscu mapy (długie przytrzymanie) -->

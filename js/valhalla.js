@@ -212,7 +212,7 @@ export const COSTING_OPTIONS = {
  */
 import { towardOf, lanesStraight, laneFeatures, parseJunctionLanes } from './lanes.js';
 
-export function valhallaRequest(points, { costing = 'auto', alternatives = true, heading = null, pref = DEFAULT_PREF, exclude = null } = {}) {
+export function valhallaRequest(points, { costing = 'auto', alternatives = true, heading = null, pref = DEFAULT_PREF, exclude = null, omijaj = null } = {}) {
   // radius: Valhalla bierze pod uwagę WSZYSTKIE drogi w tym promieniu, a nie tylko najbliższą. Bez tego
   // punkt przy chodniku ledwo połączonym z siecią (zamiast sąsiedniej uliczki) daje objazd wokół bloku.
   const R = SNAP_RADIUS[costing] ?? 10;
@@ -220,7 +220,7 @@ export function valhallaRequest(points, { costing = 'auto', alternatives = true,
   if (heading != null && isFinite(heading)) { locations[0].heading = Math.round(((heading % 360) + 360) % 360); locations[0].heading_tolerance = 60; }
   let opts = COSTING_OPTIONS[costing];
   // maneuver_penalty 20 s (domyślnie 5): bez tego Valhalla wybierała jezdnię zbiorczą przez węzeł (dwa razy ustąp pierwszeństwa) zamiast głównej jezdni na wprost
-  if (costing === 'auto') opts = { auto: { use_distance: (ROUTE_PREFS[pref] || ROUTE_PREFS[DEFAULT_PREF]).useDistance, maneuver_penalty: 20 } };
+  if (costing === 'auto') opts = { auto: { use_distance: (ROUTE_PREFS[pref] || ROUTE_PREFS[DEFAULT_PREF]).useDistance, maneuver_penalty: 20, ...(omijaj && omijaj.platne ? { use_tolls: 0 } : {}), ...(omijaj && omijaj.autostrady ? { use_highways: 0.1 } : {}) } };
   return {
     locations,
     costing,
@@ -509,7 +509,7 @@ export async function straightenRamps(route0, requestFn) {
   return res;
 }
 
-export async function fetchValhallaRoutes(base, points, { costing = 'auto', alternatives = true, heading = null, pref = DEFAULT_PREF, avoidMinor = true, timeoutMs = 9000, fixExclude = null } = {}) {
+export async function fetchValhallaRoutes(base, points, { costing = 'auto', alternatives = true, heading = null, pref = DEFAULT_PREF, avoidMinor = true, timeoutMs = 9000, fixExclude = null, omijaj = null } = {}) {
   const fixes = (fixExclude || []).slice(0, 30);
   const get = async (hd, pts, exact, exclude = null, alt = alternatives, pf = pref) => {
     // poprawki kierowców zawsze na początku listy (limit serwera 50 punktów), potem omijanie dróg polnych
@@ -517,7 +517,7 @@ export async function fetchValhallaRoutes(base, points, { costing = 'auto', alte
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const body = valhallaRequest(pts, { costing, alternatives: alt, heading: hd, pref: pf, exclude });
+      const body = valhallaRequest(pts, { costing, alternatives: alt, heading: hd, pref: pf, exclude, omijaj });
       if (exact) body.locations.forEach((l) => { delete l.radius; });
       // POST: przy 50 wykluczeniach adres GET robił się bardzo długi
       const res = await fetch(`${base.replace(/\/$/, '')}/route`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });

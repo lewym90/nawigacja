@@ -31,6 +31,8 @@ export const CONFIG = {
   trafficUrl: 'https://188-68-247-201.sslip.io/traffic', // ruch drogowy (server/nav-traffic.py)
   fixesUrl: 'https://188-68-247-201.sslip.io/fixes', // wspólna baza poprawek tras (server/nav-fixes.py)
   fuelUrl: './data/fuel.osm.json', // stacje paliw z OSM (bot)
+  punktyUrl: './data/punkty/', // stacje, parkingi, apteki… z OSM (automat punkty.yml, raz w miesiącu)
+  slowaUrl: './data/slowa.json', // dowolne słowa -> kategoria, marka, polecenie (wspólne z X5 System)
   roadPointsUrl: './data/roadpoints.osm.json', // przejazdy kolejowe, progi, szkoły (bot, OSM)
   // Pliki budowane codziennie przez GitHub Actions (tools/build-hazards.mjs): cała Polska, bez zapytań na żywo.
   staticOsmUrl: './data/hazards.osm.json',
@@ -42,7 +44,7 @@ export const CONFIG = {
   zoom: 12,
 };
 
-export const APP_VERSION = '0.40.0';
+export const APP_VERSION = '0.41.0';
 
 export const STORAGE = { settings: 'nav.settings', lastDest: 'nav.lastDest' };
 

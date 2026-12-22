@@ -17,7 +17,7 @@ function start() {
   document.documentElement.classList.add('x5');
   geolokalizacja();
   mowa();
-  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, jedz, szukaj, stan: () => wyslany, grajEv, pod });
+  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, jedz, szukaj, polecenie, stan: () => wyslany, grajEv, pod });
   if (typeof X5.graj === 'function') Object.assign(window.__x5, { graj, ucisz: uciszGranie }); // starsze X5 System: zostaje <audio>
   obserwuj();
   pomiarKlatek();
@@ -282,6 +282,13 @@ function szukaj(tekst) {
   q.value = tekst || '';
   q.dispatchEvent(new Event('input', { bubbles: true }));
   return 'ok';
+}
+
+/** Zdanie powiedziane do asystenta X5 System („zjadłbym coś po drodze”, „omiń korki”). Odpowiedź do powiedzenia: X5.odpowiedz(id, tekst), pusty = nic, null = nie zrozumiałem. */
+async function polecenie(id, tekst) {
+  let o = null;
+  try { const N = window.__nav; if (N && N.wykonaj) o = await N.wykonaj(String(tekst || '')); } catch (e) { console.error(e); }
+  try { X5.odpowiedz(String(id), o === null ? 'null' : JSON.stringify(o)); } catch { /* starsze X5 System */ }
 }
 
 // ---------------------------------------------------------------- 4. „Do domu” z przycisku X5 System

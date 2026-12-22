@@ -100,5 +100,5 @@ export function bestStation(list) {
 
 export function fmtExtra(s) {
   const min = s.extraMin < 0.5 ? 'bez objazdu' : `+${Math.round(s.extraMin)} min`;
-  return s.extraMin < 0.5 ? min : `${min} (+${s.extraKm.toFixed(1).replace('.', ',')} km)`;
+  return s.extraMin < 0.5 || s.extraKm < 0.1 ? min : `${min} (+${s.extraKm.toFixed(1).replace('.', ',')} km)`;
 }

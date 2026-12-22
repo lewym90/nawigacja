@@ -323,3 +323,13 @@ Koniec pliku. Po przeczytaniu i uruchomieniu testów: napisz właścicielowi kr�
 - Mapa CANARD (canard.gitd.gov.pl/mapa, Angular; API /api/fotoradar/pp|po|pc, /api/punkt) wymaga tokenu z /api/access/authlogin i dla zapytań spoza przeglądarki zwraca stronę zastępczą – NIE obchodzimy, nie odpytujemy.
 - Nowe źródło w aplikacji: `CONFIG.x5ReportsUrl` = Serwer X5 `/x5-api/zgloszenia.json` – fotoradary zgłoszone w radiu X5 System (przytrzymanie palca na mapie), warstwa po GITD w `mergeSources`. Gdy serwer X5 nie jest zainstalowany – po prostu brak warstwy.
 - X5 System 1.10 bierze te same pliki (`data/hazards.*.json` z GitHuba) do ostrzeżeń bez prowadzenia i bez internetu.
+
+## 0.41.0 – punkty w pobliżu i po drodze, dowolne słowa, mikrofon (22.12.2026)
+- **Dane:** `tools/build-punkty.py` + automat `.github/workflows/punkty.yml` (5. dnia miesiąca, zgoda właściciela 22.12): pełny wyciąg Polski z Geofabrika → 23 kategorie, `data/punkty/<kategoria>.json` (kolumny, różnice współrzędnych ×1e5, słowniki napisów, flagi: 1 całą dobę, 2 LPG, 4 płatny, 8 darmowy, 16 SOR, 32 okienko dla aut) + `index.json`. Pierwszy przebieg: 213 900 punktów, 8,5 MB. Z tych samych plików korzysta X5 System.
+- **`data/slowa.json`** – wspólny z X5 System słownik (kategorie, marki, polecenia, wzory na tekście bez ogonków). Algorytm w `js/slowa.js` (tu) i `Slowa.java` (radio) – zmieniać oba.
+- **`js/poblize.js`** – panel „W pobliżu” / „po drodze” (zastąpił panel stacji), stacje paliw zawsze na mapie od przybliżenia 12,5, polecenia `wykonaj(tekst)` (punkty, cel, zakończ, ile jeszcze, dom/praca, bez autostrad/płatnych, korki, głos, motyw, fotoradar, wybór „pierwsza/druga”), mikrofon Web Speech (gdy telefon go blokuje – podpowiedź o mikrofonie na klawiaturze).
+- **`js/odmiana.js`** – „do Zamościa”, „Lipową 12 w Lublinie” → mianownik; pytamy Photon o obie wersje i układamy wyniki po zgodności słów.
+- Trasy: `S.przez` (postój po drodze zostaje po przeliczeniu trasy, znika 150 m od niego), `S.omijaj` (use_tolls 0 / use_highways 0,1; kasowane na końcu prowadzenia).
+- Offline: service worker trzyma punkty w osobnej pamięci `nav-punkty` (kategoria pobrana raz działa bez internetu; świeże w tle raz na dobę).
+- Most: `__x5.polecenie(id, tekst)` → `X5.odpowiedz(id, JSON tekstu | 'null')`.
+- Test: `python3 test/browser/punkty.py <katalog>` (iPhone dzień/noc i radio, prawdziwa mapa).

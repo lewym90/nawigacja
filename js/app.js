@@ -4,7 +4,9 @@ import { buildStyle, isNight } from './mapstyle.js';
 import { ROUTE_PREFS, DEFAULT_PREF } from './valhalla.js';
 import { getRoutes } from './provider.js';
 import { FixStore, FIX_LABEL } from './fixes.js';
-import { unpackFuel, candidatesAhead, fuelDetours, bestStation, fmtExtra } from './fuel.js';
+import { poblize } from './poblize.js';
+import { katOpis } from './slowa.js';
+import { warianty, uloz } from './odmiana.js';
 import { explainRoute } from './explain.js';
 import { TripRecorder, TRIP, speedStops, revealStops, replayFrames, drawPoster, fmtTripTime } from './trip.js';
 import { modeOf, DEFAULT_MODE, MODES } from './modes.js';
@@ -330,6 +332,7 @@ function startGeo() {
 let firstFixDone = false;
 function onFix(fix) {
   S.lastFix = fix;
+  if (S.przez && haversine([fix.lng, fix.lat], [S.przez.lng, S.przez.lat]) < 150) S.przez = null; // postój zaliczony
   S.pos = fix;
   if (S.restore && S.mode === 'idle' && !S.sim) { const d = S.restore.dest; S.restore = null; restoreNav(d); }
   if (S.mode !== 'nav') {
@@ -352,6 +355,8 @@ $('btn-locate').onclick = () => {
 };
 
 // ---------- Wyszukiwanie ----------
+// Panel „W pobliżu” powstaje na końcu pliku; do tego czasu puste funkcje.
+let POB = { mikro: false, zamknij() {}, pasek() {}, rozumiej: () => null, otworz() {} };
 let searchCtrl = null;
 let searchTimer;
 const input = $('q');
@@ -392,6 +397,7 @@ function showQuick() {
       chooseDest({ main: it.x.main, sub: it.x.sub, lng: it.x.lng, lat: it.x.lat });
     }));
   });
+  if (!S.assign && !S.pickFrom) pasekPobliza(ul);
   S.quickShown = true;
   show('results', true);
 }
@@ -419,7 +425,53 @@ export function parseCoords(q) {
   return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 ? { lat, lng } : null;
 }
 
+/** Pasek „W pobliżu” na górze listy pod polem. */
+function pasekPobliza(ul) {
+  const li = document.createElement('li'); li.className = 'kat-li';
+  li.innerHTML = '<div class="sec">W pobliżu</div><div class="kat"></div>';
+  ul.prepend(li);
+  POB.pasek(li.querySelector('.kat'), null, (k) => { input.blur(); POB.otworz(k, { podrodze: false }); });
+}
+
+/** Wpisane „orlen”, „bankomat”, „zjadłbym coś”: trzy najbliższe nad wynikami adresów. */
+async function podpowiedzPunkty(r, q) {
+  const op = POB.katOpis(r.kat);
+  try {
+    const { najblizsze } = await import('./punkty.js');
+    const [la, lo] = POB.pozycja();
+    const l = najblizsze(await POB.punkty.kat(r.kat), la, lo, { max: 3, marka: r.marka, calodobowe: r.calodobowe, lpg: r.lpg, darmowy: r.darmowy });
+    if (input.value.trim() !== q || !l.length) return;
+    const ul = $('results'); ul.querySelectorAll('.pkt').forEach((x) => x.remove());
+    const w = document.createElement('div');
+    w.innerHTML = l.map((x) => `<li class="pkt"><button><span class="r-kol" style="background:${op.kolor}"></span><span><div class="r-main">${esc(POB.nazwa(x, r.kat))}</div><div class="r-sub">${esc([fmtDist(x.m), x.a].filter(Boolean).join(', '))}</div></span></button></li>`).join('') + `<li class="pkt r-add"><button><span class="r-ico">${icon.search(22)}</span><span><div class="r-main">Pokaż więcej na mapie</div></span></button></li>`;
+    const li = [...w.children];
+    li.forEach((e, i) => { e.querySelector('button').onclick = () => (i < l.length ? chooseDest({ main: POB.nazwa(l[i], r.kat), sub: [op.jeden, l[i].a].filter(Boolean).join(', '), lng: l[i].lng, lat: l[i].lat }) : POB.otworz(r.kat, { marka: r.marka, calodobowe: r.calodobowe, lpg: r.lpg, darmowy: r.darmowy, podrodze: false })); });
+    ul.prepend(...li);
+    show('results', true);
+  } catch { /* bez punktów zostają adresy */ }
+}
+
+/** Adres powiedziany albo wpisany zdaniem: pyta o mianownik i o oryginał, najlepszy wynik pierwszy. */
+async function szukajAdresu(q) {
+  const c = S.pos ? [S.pos.lng, S.pos.lat] : map.getCenter().toArray();
+  const jedno = async (x) => {
+    const res = await fetch(`${CONFIG.geocodeUrl}?${new URLSearchParams({ q: x, limit: '8', lang: 'default', lon: c[0].toFixed(4), lat: c[1].toFixed(4) })}`);
+    if (!res.ok) throw new Error(String(res.status));
+    return parsePhoton(await res.json());
+  };
+  const w = await Promise.allSettled(warianty(q).map(jedno));
+  if (w.every((x) => x.status === 'rejected')) throw w[0].reason;
+  return uloz(q, w.flatMap((x) => (x.status === 'fulfilled' ? x.value : [])), c[1], c[0]);
+}
+
 async function runSearch(q) {
+  const zdanie = POB.rozumiej(q);
+  const zPunktami = zdanie && zdanie.typ === 'punkty' && !S.assign && !S.pickFrom ? zdanie : null;
+  if (zdanie && zdanie.typ === 'cel') { // „jedź na Lipową 12 w Lublinie”
+    if (searchCtrl) searchCtrl.abort();
+    try { const l = await szukajAdresu(zdanie.tekst); if (input.value.trim() === q) renderResults(l.slice(0, 6)); } catch { $('results').innerHTML = '<li class="empty">Nie udało się wyszukać. Sprawdź połączenie.</li>'; show('results', true); }
+    return;
+  }
   const pt = parseCoords(q);
   if (pt) { renderResults([{ main: `Punkt ${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}`, sub: 'Współrzędne', lng: pt.lng, lat: pt.lat }]); return; }
   if (searchCtrl) searchCtrl.abort();
@@ -430,8 +482,10 @@ async function runSearch(q) {
     const res = await fetch(url, { signal: searchCtrl.signal });
     if (!res.ok) throw new Error(String(res.status));
     renderResults(parsePhoton(await res.json()));
+    if (zPunktami) podpowiedzPunkty(zPunktami, q);
   } catch (e) {
     if (e.name === 'AbortError') return;
+    if (zPunktami) { $('results').innerHTML = ''; podpowiedzPunkty(zPunktami, q); return; } // punkty działają bez internetu
     $('results').innerHTML = '<li class="empty">Nie udało się wyszukać. Sprawdź połączenie.</li>';
     show('results', true);
   }
@@ -444,7 +498,7 @@ export function parsePhoton(json) {
     const main = p.name || street || p.city || 'Miejsce';
     const sub = [p.name && street ? street : null, [p.postcode, p.city || p.county].filter(Boolean).join(' '), p.state]
       .filter(Boolean).join(', ');
-    return { main, sub, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] };
+    return { main, sub, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], ...(p.osm_value ? { typ: p.osm_value } : {}) };
   });
 }
 
@@ -554,7 +608,7 @@ async function planRoute() {
   syncFrom();
   toast('Wyznaczam trasę…', 8000);
   try {
-    S.routes = await getRoutes(CONFIG, [from, [d.lng, d.lat]], { costing: travel().costing, alternatives: travel().alternatives, pref: S.pref, fixExclude: await fixEx(from, [d.lng, d.lat]) });
+    S.routes = await getRoutes(CONFIG, [from, [d.lng, d.lat]], { costing: travel().costing, alternatives: travel().alternatives, pref: S.pref, omijaj: S.omijaj, fixExclude: await fixEx(from, [d.lng, d.lat]) });
   } catch (e) {
     toast('Nie udało się wyznaczyć trasy. Spróbuj ponownie.', 4000);
     return;
@@ -892,7 +946,8 @@ function setMode(m) {
   show('btn-sound', m === 'nav');
   show('btn-quick', m === 'nav');
   show('btn-fuel', m === 'nav' && travel().id === 'auto');
-  if (m !== 'nav') show('fuel', false);
+  show('btn-mic-nav', m === 'nav' && POB.mikro);
+  POB.zamknij();
   if (m !== 'nav') show('quick', false);
   show('btn-locate', m !== 'nav');
   show('puck', m === 'nav');
@@ -1449,7 +1504,7 @@ async function trafficTick(N, g, fix) {
 async function checkFaster(N, cur, fix) {
   const dest = [S.dest.lng, S.dest.lat];
   let rs;
-  try { rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], dest], { costing: 'auto', alternatives: true, pref: S.pref, heading: (fix.speed || 0) > 1.5 ? fix.heading : null, avoidMinor: false }); } catch { return; }
+  try { rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], dest], { costing: 'auto', alternatives: true, pref: S.pref, omijaj: S.omijaj, heading: (fix.speed || 0) > 1.5 ? fix.heading : null, avoidMinor: false }); } catch { return; }
   const ts = await Promise.all(rs.map((r) => fetchTraffic(routePoints(r.line), { client: clientId() })));
   let best = -1; let save = 0;
   ts.forEach((t, i) => { const w = t ? worthSwitch(cur.time, t.time) : 0; if (w > save) { save = w; best = i; } });
@@ -1475,12 +1530,13 @@ async function reroute(fix) {
   toast(travel().say.off, 4000);
   voice.say('Przeliczam trasę', { prio: 3 });
   const dest = [S.dest.lng, S.dest.lat];
+  const po = S.przez && haversine([fix.lng, fix.lat], [S.przez.lng, S.przez.lat]) > 150 ? [[S.przez.lng, S.przez.lat]] : [];
   const head = (f) => ((f.speed || 0) > 1.5 ? f.heading : null);
   // poprawki z pamięci (pobrane przy liczeniu trasy do tego celu) — przeliczenie rusza od razu, bez czekania na sieć
   const fx = fixMemo.to && fixMemo.to[0] === dest[0] && fixMemo.to[1] === dest[1] ? fixMemo.list : await Promise.race([fixEx([fix.lng, fix.lat], dest), new Promise((r) => setTimeout(() => r([]), 600))]);
   fixEx([fix.lng, fix.lat], dest); // w tle odświeżamy pamięć
   try {
-    const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], dest], { costing: travel().costing, alternatives: false, pref: S.pref, heading: head(fix), avoidMinor: false, fixExclude: fx });
+    const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], ...po, dest], { costing: travel().costing, alternatives: false, pref: S.pref, omijaj: S.omijaj, heading: head(fix), avoidMinor: false, fixExclude: fx });
     if (S.mode !== 'nav' || S.nav !== N) return;
     applyNewRoute(N, rs[0]);
   } catch {
@@ -1503,6 +1559,7 @@ async function reroute(fix) {
 }
 
 function endNav() {
+  S.przez = null; S.omijaj = null;
   const memento = S.nav && S.nav.trip && S.nav.trip.summary().meters >= TRIP.minDistM ? { ...S.nav.trip.toJSON(), title: S.dest ? S.dest.main : 'Podróż', date: Date.now() } : null;
   clearSession();
   compass.stop();
@@ -1743,47 +1800,21 @@ $('trip-video').onclick = () => {
 $('btn-lasttrip').onclick = () => { const m = loadLastTrip(); if (m) showTrip(m); else toast('Nie ma jeszcze zapisanej podróży'); };
 window.__trip = { show: showTrip, view: () => tripView };
 
-// ---------- Stacje paliw z kosztem objazdu ----------
-let fuelStations = null;
-function loadFuel() {
-  if (!fuelStations) fuelStations = fetch(CONFIG.fuelUrl).then((r) => (r.ok ? r.json() : null)).then((j) => unpackFuel(j)).catch(() => []);
-  return fuelStations;
-}
+// ---------- W pobliżu / po drodze (js/poblize.js) ----------
 $('btn-fuel').innerHTML = icon.fuel(24);
-$('btn-fuel-x').innerHTML = icon.close(22);
-$('btn-fuel-x').onclick = () => show('fuel', false);
-$('btn-fuel').onclick = async () => {
-  if (!$('fuel').hidden) { show('fuel', false); return; }
-  show('quick', false); show('fuel', true);
-  const N = S.nav; const box = $('fuel-list');
-  if (!N || !S.lastFix) { box.innerHTML = '<p class="fine">Czekam na pozycję GPS…</p>'; return; }
-  box.innerHTML = '<p class="fine">Szukam stacji i liczę objazdy…</p>';
-  try {
-    const all = await loadFuel();
-    if (!all.length) { box.innerHTML = '<p class="fine">Dane o stacjach nie są jeszcze pobrane. Aktualizują się automatycznie raz dziennie.</p>'; return; }
-    const pos = [S.lastFix.lng, S.lastFix.lat];
-    const cands = candidatesAhead(all, N.route.line, N.along || 0);
-    if (!cands.length) { box.innerHTML = '<p class="fine">Brak stacji w pobliżu trasy na najbliższych 120 km.</p>'; return; }
-    const res = (await fuelDetours(CONFIG.routingOwnUrl, pos, [S.dest.lng, S.dest.lat], cands, { pref: S.pref })).filter((x) => x.extraMin <= 12);
-    if (S.nav !== N) return;
-    if (!res.length) { box.innerHTML = '<p class="fine">Nie udało się policzyć dojazdu do stacji.</p>'; return; }
-    const best = bestStation(res);
-    box.innerHTML = res.map((x, i) => `<div class="st"><div><b>${esc(x.brand || 'Stacja paliw')}${x.lpg ? ' · LPG' : ''}</b><small>za ${fmtDist(x.along - (N.along || 0))} · ${fmtExtra(x)}</small>${x === best ? '<br><span class="best">NAJMNIEJSZY OBJAZD</span>' : ''}</div><button class="btn-ghost" data-i="${i}">Jedź tam</button></div>`).join('');
-    box.querySelectorAll('button[data-i]').forEach((b) => (b.onclick = () => goViaStation(res[+b.dataset.i])));
-  } catch { box.innerHTML = '<p class="fine">Nie udało się policzyć objazdów (brak połączenia z serwerem tras).</p>'; }
-};
+$('btn-fuel').onclick = () => { if (!$('poi').hidden) POB.zamknij(); else POB.otworz('paliwo'); };
 async function goViaStation(st) {
   const N = S.nav; const fix = S.lastFix;
   if (!N || !fix) return;
-  show('fuel', false);
-  toast('Wyznaczam trasę przez stację…', 5000);
+  toast('Wyznaczam trasę…', 5000);
   try {
-    const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], [st.lng, st.lat], [S.dest.lng, S.dest.lat]], { costing: 'auto', alternatives: false, pref: S.pref, avoidMinor: false, heading: (fix.speed || 0) > 1.5 ? fix.heading : null });
+    const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], [st.lng, st.lat], [S.dest.lng, S.dest.lat]], { costing: 'auto', alternatives: false, pref: S.pref, omijaj: S.omijaj, avoidMinor: false, heading: (fix.speed || 0) > 1.5 ? fix.heading : null });
     if (S.nav !== N) return;
+    S.przez = { lng: st.lng, lat: st.lat }; // przeliczenie po zjechaniu z trasy też prowadzi przez to miejsce
     applyNewRoute(N, rs[0]);
-    toast(`Jedziemy przez: ${st.brand || 'stację paliw'}`, 3000);
-    voice.say('Trasa przez stację paliw', { prio: 2 });
-  } catch { toast('Nie udało się wyznaczyć trasy przez stację', 3500); }
+    toast(`Zajeżdżamy: ${st.brand}`, 3000);
+    voice.say(`Po drodze zajeżdżamy: ${st.brand}`, { prio: 2 });
+  } catch { toast('Nie udało się wyznaczyć trasy przez to miejsce', 3500); }
 }
 
 // ---------- Poprawki tras od kierowców ----------
@@ -1965,7 +1996,44 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 
 // Haki do testów i diagnostyki (nie zmieniają działania aplikacji).
 window.__city = () => map.getLayer('city3d');
-window.__nav = { cam, roadLabels, S, CONFIG, map, voice, settings, onFix, chooseDest, startNav, endNav, parsePhoton, reports };
+POB = poblize({
+  map, maplibregl, S, CONFIG, places, show, toast, voice, fmtDist, icon, chooseDest, startNav, endNav, sideW,
+  noc: () => night, przez: goViaStation,
+  ustaw: (co, v) => {
+    if (co === 'pref') { S.pref = v; settings.routePref = v; renderPrefSeg(); }
+    if (co === 'voice') { settings.voice = v; voice.enabled = v; syncSoundIcon(); }
+    if (co === 'theme') { settings.theme = v; }
+    saveSettings(settings); syncMenu(); applyTheme();
+  },
+  jedzDo,
+  szukajIJedz: async (q) => {
+    let l; try { l = await szukajAdresu(q); } catch { return 'Nie udało się połączyć z wyszukiwarką adresów'; }
+    return l.length && l[0].zg >= 0.5 ? jedzDo(l[0], `Jedziemy: ${l[0].main}`) : `Nie znalazłem: ${q}`;
+  },
+  szybsza: async () => { const N = S.nav; if (!N || !S.lastFix) return false; const t = await fetchTraffic(routePoints(N.route.line, N.along || 0), { client: clientId() }); if (!t || S.nav !== N) return false; N.fasterShown = false; await checkFaster(N, t, S.lastFix); return !!N.fasterShown; },
+  policzOdNowa: async () => {
+    const N = S.nav; const fix = S.lastFix;
+    if (N && fix) {
+      try { const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], [S.dest.lng, S.dest.lat]], { costing: travel().costing, alternatives: false, pref: S.pref, omijaj: S.omijaj, avoidMinor: false, heading: (fix.speed || 0) > 1.5 ? fix.heading : null }); if (S.nav === N) applyNewRoute(N, rs[0]); return true; } catch { return false; }
+    }
+    if (S.dest && S.mode === 'preview') { await planRoute(); return true; }
+    return false;
+  },
+});
+POB.katOpis = katOpis;
+/** Cel z głosu: od razu prowadzi (w trakcie jazdy zamienia dotychczasowy cel). */
+async function jedzDo(d, tekst) {
+  if (!S.pos) return 'Czekam na sygnał GPS';
+  if (S.nav) endNav();
+  $('trip').hidden = true;
+  S.assign = null;
+  await chooseDest(d);
+  if (!S.routes.length) return 'Nie udało się wyznaczyć trasy';
+  startNav();
+  return tekst;
+}
+show('btn-mic-nav', S.mode === 'nav' && POB.mikro);
+window.__nav = { wykonaj: POB.wykonaj, poblize: POB, cam, roadLabels, S, CONFIG, map, voice, settings, onFix, chooseDest, startNav, endNav, parsePhoton, reports };
 
 // Zapis aktualnego celu jako dom / praca / inne
 document.querySelectorAll('#save-row button').forEach((b) => (b.onclick = () => {

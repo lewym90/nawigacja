@@ -1,6 +1,7 @@
 // Service worker: powłoka aplikacji działa bez sieci. Kafelki i dane tras idą przez sieć.
-const VERSION = 'nav-v0.40.0';
+const VERSION = 'nav-v0.41.0';
 const ORTO = 'nav-orto'; // zdjęcia lotnicze: wspólne dla wersji aplikacji, najstarsze wypadają
+const PKT = 'nav-punkty'; // stacje, parkingi, apteki…: zostają między wersjami, świeże w tle
 const ORTO_MAX = 900;
 const CITY = 'nav-city-4'; // kafle miasta: stałe między wersjami aplikacji, zmiana nazwy po przebudowie danych
 const SHELL = [
@@ -13,7 +14,7 @@ const SHELL = [
   './js/solid.js',
   './js/bloom.js',
   './js/facade-size.js', './js/facades.js', './js/facade-list.js', './js/orto.js', './js/city3d.js', './js/lanes.js', './js/traffic.js', './js/roadwise.js',
-  './js/fixes.js', './js/fuel.js', './js/trip.js', './js/explain.js', './js/voice.js', './js/sim.js', './js/mapstyle.js', './js/icons.js', './js/x5.js',
+  './js/fixes.js', './js/fuel.js', './js/trip.js', './js/explain.js', './js/voice.js', './js/sim.js', './js/mapstyle.js', './js/icons.js', './js/x5.js', './js/poblize.js', './js/punkty.js', './js/slowa.js', './js/odmiana.js', './data/slowa.json',
   // 0.36: bez tekstur miasta i elewacji (nieużywane); zostaje trawa do nocnej mapy i niebo
   './icons/favicon-64.png', './icons/tx2-grass.webp', './icons/sky-day.webp', './icons/sky-night.webp', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
@@ -24,7 +25,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== ORTO && k !== CITY).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== ORTO && k !== CITY && k !== PKT).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -43,6 +44,15 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return; // usługi zewnętrzne: zawsze sieć
   if (/\/city\/.+\.(bin|webp)$/.test(url.pathname)) {
     e.respondWith(caches.open(CITY).then((c) => c.match(req).then((hit) => hit || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; }))));
+    return;
+  }
+  if (/\/data\/punkty\/.+\.json$/.test(url.pathname)) { // od razu z pamięci, a raz na dobę odświeżenie w tle
+    e.respondWith(caches.open(PKT).then((c) => c.match(req).then((hit) => {
+      const stary = !hit || Date.now() - new Date(hit.headers.get('date') || 0).getTime() > 864e5;
+      const net = stary ? fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; }) : null;
+      if (hit) { if (net) net.catch(() => {}); return hit; }
+      return net;
+    })));
     return;
   }
   // Własna warstwa poprawek: najpierw sieć (świeże dane), w razie braku sieci kopia.
