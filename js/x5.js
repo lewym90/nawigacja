@@ -17,7 +17,7 @@ function start() {
   document.documentElement.classList.add('x5');
   geolokalizacja();
   mowa();
-  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, jedz, szukaj, polecenie, stan: () => wyslany, grajEv, pod });
+  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, jedz, zajedz, szukaj, polecenie, stan: () => wyslany, grajEv, pod });
   if (typeof X5.graj === 'function') Object.assign(window.__x5, { graj, ucisz: uciszGranie }); // starsze X5 System: zostaje <audio>
   obserwuj();
   pomiarKlatek();
@@ -270,6 +270,14 @@ async function jedz(lat, lon, main, sub) {
   if (!N.S.routes || !N.S.routes.length) return 'brak-trasy';
   N.startNav();
   return N.S.nav ? 'ok' : 'brak-trasy';
+}
+
+/** Punkt z ekranu „W pobliżu” X5 System: w prowadzeniu postój po drodze (cel zostaje), bez prowadzenia zwykły cel. */
+async function zajedz(lat, lon, main, sub) {
+  const N = window.__nav;
+  if (!N || !N.S || !N.S.nav) return jedz(lat, lon, main, sub);
+  await N.przez({ lat, lng: lon, brand: main || 'Postój' });
+  return N.S.przez && Math.abs(N.S.przez.lat - lat) < 1e-6 ? 'postoj' : 'brak-trasy';
 }
 
 /** Otwiera wyszukiwanie z wpisanym tekstem (adres z Kalendarza) albo puste („Dokąd jedziemy?”). */

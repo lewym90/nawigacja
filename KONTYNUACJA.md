@@ -332,4 +332,5 @@ Koniec pliku. Po przeczytaniu i uruchomieniu testów: napisz właścicielowi kr�
 - Trasy: `S.przez` (postój po drodze zostaje po przeliczeniu trasy, znika 150 m od niego), `S.omijaj` (use_tolls 0 / use_highways 0,1; kasowane na końcu prowadzenia).
 - Offline: service worker trzyma punkty w osobnej pamięci `nav-punkty` (kategoria pobrana raz działa bez internetu; świeże w tle raz na dobę).
 - Most: `__x5.polecenie(id, tekst)` → `X5.odpowiedz(id, JSON tekstu | 'null')`.
+- 0.41.1: `__x5.zajedz(lat, lon, nazwa, opis)` – punkt z ekranu „W pobliżu” radia; w prowadzeniu jako postój (`'postoj'`), inaczej jak `jedz`.
 - Test: `python3 test/browser/punkty.py <katalog>` (iPhone dzień/noc i radio, prawdziwa mapa).

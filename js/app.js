@@ -2033,7 +2033,7 @@ async function jedzDo(d, tekst) {
   return tekst;
 }
 show('btn-mic-nav', S.mode === 'nav' && POB.mikro);
-window.__nav = { wykonaj: POB.wykonaj, poblize: POB, cam, roadLabels, S, CONFIG, map, voice, settings, onFix, chooseDest, startNav, endNav, parsePhoton, reports };
+window.__nav = { wykonaj: POB.wykonaj, przez: goViaStation, poblize: POB, cam, roadLabels, S, CONFIG, map, voice, settings, onFix, chooseDest, startNav, endNav, parsePhoton, reports };
 
 // Zapis aktualnego celu jako dom / praca / inne
 document.querySelectorAll('#save-row button').forEach((b) => (b.onclick = () => {

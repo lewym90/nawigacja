@@ -159,6 +159,7 @@ with sync_playwright() as p:
     print('CELE PO JEŹDZIE:', [c['main'] for c in cele[-1]])
     r = page.evaluate(f"__x5.jedz({LAT0 + 0.01}, {LNG0}, 'Próbny cel', 'Lublin')")
     print('JEDŹ:', r)
+    print('ZAJEDŹ:', page.evaluate(f"__x5.zajedz({LAT0 + 0.004}, {LNG0 + 0.002}, 'Orlen', 'stacja paliw')"))
     assert r == 'ok', r
     page.screenshot(path=f'{OUT}/3-po.png')
     br.close()
