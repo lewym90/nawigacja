@@ -1,0 +1,49 @@
+# Przydatne punkty z OpenStreetMap (stacje, parkingi, apteki…) dla nawigacji w telefonie i X5 System w radiu.
+# Raz w miesiącu z pełnego wyciągu Polski (Geofabrik). Wynik: data/punkty/*.json. Zgoda właściciela 22.12.2026.
+name: Punkty na mapie
+on:
+  schedule:
+    - cron: '41 1 5 * *'
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: ['tools/build-punkty.py', '.github/workflows/punkty.yml']
+permissions:
+  contents: write
+  actions: write   # po zapisaniu danych uruchamia wdrożenie strony (pages.yml)
+concurrency:
+  group: punkty-data
+  cancel-in-progress: true
+jobs:
+  punkty:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Narzędzia
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Wyciąg OpenStreetMap
+        run: curl -sSfL --retry 5 --retry-delay 30 -o polska.osm.pbf https://download.geofabrik.de/europe/poland-latest.osm.pbf && ls -la polska.osm.pbf
+      - name: Tylko potrzebne obiekty
+        run: |
+          osmium tags-filter polska.osm.pbf -o wybor.osm.pbf \
+            nwr/amenity=fuel,car_wash,compressed_air,vehicle_inspection,parking,toilets,restaurant,fast_food,cafe,atm,bank,post_office,parcel_locker,townhall,hospital,pharmacy,police \
+            nwr/shop=car_repair,tyres,supermarket,convenience,mall,doityourself \
+            nwr/highway=rest_area,services nwr/tourism=hotel,motel,guest_house,hostel nwr/office=government
+          rm polska.osm.pbf
+          osmium export wybor.osm.pbf -f geojsonseq --geometry-types=point,polygon -o wybor.geojsonseq
+          ls -la wybor.*
+      - name: Zbuduj pliki
+        run: python3 tools/build-punkty.py wybor.geojsonseq data/punkty
+      - name: Zapisz zmiany
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "punkty-bot"
+          git config user.email "punkty-bot@users.noreply.github.com"
+          git add data/punkty
+          if ! git diff --cached --quiet; then
+            git commit -q -m "Punkty na mapie: aktualizacja"
+            git push || (git pull --rebase -X theirs origin main && git push)
+            gh workflow run pages.yml --ref main
+          fi
