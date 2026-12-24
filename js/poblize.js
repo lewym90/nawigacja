@@ -101,6 +101,7 @@ export function poblize(app) {
     const t = bezOgonkow(tekst);
     if (lista.length) { const k = KOLEJNOSC.find(([w]) => new RegExp(`^(\\w+ ){0,3}${w}`).test(t)); if (k && lista[k[1]] && !/najbliz\w* \w/.test(t)) return jedz(k[1], true); }
     if (lista.length && /^(nie|zadna|anuluj|zamknij|dziekuje)\b/.test(t)) { zamknij(); return 'Dobrze'; }
+    if (/\bcal[aey] (tras|drog)|\b(przebieg|podglad) tras/.test(t)) return app.calaTrasa();
     const tr = rozbierzTrase(tekst); if (tr) return app.trasa(tr);
     const r = rozumiej(tekst);
     if (!r) return null;

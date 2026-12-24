@@ -1,5 +1,5 @@
 // Service worker: powłoka aplikacji działa bez sieci. Kafelki i dane tras idą przez sieć.
-const VERSION = 'nav-v0.42.0';
+const VERSION = 'nav-v0.42.1';
 const ORTO = 'nav-orto'; // zdjęcia lotnicze: wspólne dla wersji aplikacji, najstarsze wypadają
 const PKT = 'nav-punkty'; // stacje, parkingi, apteki…: zostają między wersjami, świeże w tle
 const ORTO_MAX = 900;

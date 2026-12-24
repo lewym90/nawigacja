@@ -1692,6 +1692,15 @@ function resumeFollow() {
 
 map.on('movestart', (e) => { if (S.mode === 'nav' && e.originalEvent) pauseFollow(); });
 $('btn-resume').onclick = resumeFollow;
+/** „Pokaż całą trasę”: reszta drogi na ekranie, a po 15 s (albo „Wróć”) znów widok jazdy. */
+function calaTrasa() {
+  const N = S.nav; if (!N) { if (S.mode === 'preview') { fitRoutes(); return ''; } return 'Teraz nie prowadzę'; }
+  pauseFollow();
+  const l = sliceLine(N.route.line, N.along || 0, N.route.line.total); const c = Array.isArray(l) ? l : l.coords;
+  const b = c.reduce((q, [x, y]) => [Math.min(q[0], x), Math.min(q[1], y), Math.max(q[2], x), Math.max(q[3], y)], [180, 90, -180, -90]);
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: Math.min(150, innerHeight * 0.2), bottom: Math.min(190, innerHeight * 0.2), left: 60, right: 90 }, pitch: 0, bearing: 0, duration: 900, maxZoom: 15 });
+  return '';
+}
 $('btn-locate').addEventListener('click', () => { if (S.mode === 'nav') resumeFollow(); });
 
 // ---------- Zgłoszenia ----------
@@ -2157,7 +2166,7 @@ POB = poblize({
     if (co === 'theme') { settings.theme = v; }
     saveSettings(settings); syncMenu(); applyTheme();
   },
-  jedzDo, trasa: trasaWg,
+  jedzDo, trasa: trasaWg, calaTrasa,
   szukajIJedz: async (q) => {
     let l; try { l = await szukajAdresu(q); } catch { return 'Nie udało się połączyć z wyszukiwarką adresów'; }
     return l.length && l[0].zg >= 0.5 ? jedzDo(l[0], `Jedziemy: ${l[0].main}`) : `Nie znalazłem: ${q}`;

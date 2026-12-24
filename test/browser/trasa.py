@@ -57,6 +57,7 @@ with sync_playwright() as p:
         x = W(t); spr(t, war(x), x); koniec()
     x = W('jedź do Krakowa'); x = W('jedź przez Rzeszów'); spr('w jeździe: „jedź przez Rzeszów”', x['nav'] and x['cel'] == 'Kraków' and 'Rzeszów' in x['mina'], x)
     x = W('omiń Tarnów'); spr('w jeździe: „omiń Tarnów” zostaje na A4 pod miastem', 'Rzeszów' in x['mina'] and x['min'] < 230, x)
+    x = W('pokaż całą trasę'); s.wait_for_timeout(1500); b = s.evaluate('(() => { const m = window.__nav.map, r = window.__nav.S.nav.route.coords; return r.filter((p, i) => i % 50 === 0).every((p) => { const q = m.project(p); return q.x >= 0 && q.y >= 0 && q.x <= innerWidth && q.y <= innerHeight; }); })()'); spr('cała trasa mieści się na ekranie', b, x['o']); s.screenshot(path=f'{OUT}/cala.png')
     koniec()
     x = W('zawsze jeźdź do Krakowa przez Rzeszów'); spr('zapamiętane bez ruszania', not x['nav'] and 'Zapamiętałem' in x['o'], x['o'])
     x = W('jedź do Krakowa'); spr('ulubiona sama z siebie', 'Rzeszów' in x['mina'] and x['po'] == 1, x)
