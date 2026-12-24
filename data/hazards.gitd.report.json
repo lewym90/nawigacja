@@ -1,26 +1,12 @@
 {
- "generated": "2026-12-23T10:23:08.404Z",
+ "generated": "2026-12-24T10:39:29.477Z",
  "sources": [
-  "https://nomando.pl/canard/gitd-zal-1-lokalizacje-2026-08-13.xlsx",
-  "https://api.dane.gov.pl/media/resources/20261119/Dane_dotycz%C4%85ce_urz%C4%85dze%C5%84_rejestruj%C4%85cych_w_tym_ich_lokalizacji_30_czerwca_2026.csv"
+  "https://nomando.pl/canard/gitd-zal-1-lokalizacje-2026-08-13.xlsx"
  ],
  "report": [
   {
    "source": "dane.gov.pl",
-   "candidates": [
-    {
-     "title": "Dane dotyczące urządzeń rejestrujących w tym ich lokalizacji (stan na 30.06.2026 r.)",
-     "date": "2026-06-30",
-     "format": "csv",
-     "file": "https://api.dane.gov.pl/media/resources/20261119/Dane_dotycz%C4%85ce_urz%C4%85dze%C5%84_rejestruj%C4%85cych_w_tym_ich_lokalizacji_30_czerwca_2026.csv"
-    },
-    {
-     "title": "Dane dotyczące urządzeń rejestrujących w tym ich lokalizacji (stan na 29.12.2025 r.)",
-     "date": "2025-12-29",
-     "format": "csv",
-     "file": "https://api.dane.gov.pl/media/resources/20251229/.Dane_dotycz%C4%85ce_urz%C4%85dze%C5%84_rejestruj%C4%85cych_w_tym_ich_lokalizacji.csv"
-    }
-   ]
+   "error": "fetch failed"
   },
   {
    "source": "gitd-xlsx 2026-08-13",
@@ -298,105 +284,11 @@
    ]
   },
   {
-   "source": "dane.gov.pl 2026-06-30",
-   "url": "https://api.dane.gov.pl/media/resources/20261119/Dane_dotycz%C4%85ce_urz%C4%85dze%C5%84_rejestruj%C4%85cych_w_tym_ich_lokalizacji_30_czerwca_2026.csv",
-   "sheet": "csv",
-   "rows": 749,
-   "parsed": 746,
-   "skipped": 2,
-   "header": [
-    "Rodzaj urządzenia",
-    "Gmina",
-    "Powiat",
-    "Województwo",
-    "Miejscowość",
-    "Ulica i numer posesji",
-    "Nr drogi",
-    "Km drogi",
-    "Hm drogi",
-    "Kategoria drogi",
-    "kod lokalizacji",
-    "Typ urządzenia",
-    "Numer seryjny",
-    "Długość odcinka kierunek P-T [m]",
-    "Długość odcinka kierunek T-P[m]",
-    "Szerokość geograficzna - początek",
-    "Długość geograficzna - początek",
-    "Szerokość geograficzna - koniec",
-    "Długość geograficzna - koniec"
-   ],
-   "sample": [
-    [
-     "Rodzaj urządzenia",
-     "Gmina",
-     "Powiat",
-     "Województwo",
-     "Miejscowość",
-     "Ulica i numer posesji",
-     "Nr drogi",
-     "Km drogi",
-     "Hm drogi",
-     "Kategoria drogi",
-     "kod lokalizacji",
-     "Typ urządzenia",
-     "Numer seryjny",
-     "Długość odcinka kierunek P-T [m]",
-     "Długość odcinka kierunek T-P[m]",
-     "Szerokość geograficzna - początek",
-     "Długość geograficzna - początek",
-     "Szerokość geograficzna - koniec",
-     "Długość geograficzna - koniec"
-    ],
-    [
-     "czerwone światło",
-     "Pszczyna",
-     "pszczyński",
-     "ŚLĄSKIE",
-     "Pszczyna",
-     "Górnośląska | Męczenników Oświęcimskich",
-     "1",
-     "584",
-     "746",
-     "DK",
-     "SLA.C.005",
-     "NeuroCar Terminal RedLight 3",
-     "ncar-h-cpu-06b00130",
-     "",
-     "",
-     "49,97644444",
-     "18,95841667",
-     "",
-     ""
-    ],
-    [
-     "czerwone światło",
-     "Jelenia Góra",
-     "Jelenia Góra",
-     "DOLNOŚLĄSKIE",
-     "Jelenia Góra",
-     "Grunwaldzka | Al. Ja Pawła II",
-     "3",
-     "465",
-     "900",
-     "DK",
-     "PDZ.C.007",
-     "NeuroCar Terminal RedLight 3",
-     "ncar-h-cpu-06b00203",
-     "",
-     "",
-     "50,90852778",
-     "15,73626667",
-     "",
-     ""
-    ]
-   ]
-  },
-  {
    "source": "porządki",
-   "sectionsBefore": 160,
-   "sectionsAfter": 154,
-   "pointsBefore": 663,
-   "pointsAfter": 615
+   "sectionsBefore": 110,
+   "sectionsAfter": 110,
+   "pointsBefore": 612,
+   "pointsAfter": 612
   }
  ]
 }
