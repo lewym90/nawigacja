@@ -65,7 +65,9 @@ def enc6(pts):
 
 def valhalla_route(route):
     import json as _j
-    body = _j.loads(__import__('urllib.parse').parse.parse_qs(__import__('urllib.parse').parse.urlparse(route.request.url).query)['json'][0])
+    if route.request.method == 'OPTIONS': return route.fulfill(status=204, headers={'access-control-allow-origin': '*', 'access-control-allow-headers': '*'})
+    if route.request.method == 'POST': body = _j.loads(route.request.post_data)
+    else: body = _j.loads(__import__('urllib.parse').parse.parse_qs(__import__('urllib.parse').parse.urlparse(route.request.url).query)['json'][0])
     if body.get('costing') != 'pedestrian':
         return fulfill_json(route, {'error': 'brak', 'error_code': 171})
     pts = route_coords(0)[:30]
@@ -232,7 +234,7 @@ with sync_playwright() as p:
     page.click('#quick [data-sw=voice]')
     assert page.evaluate("JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => /settings/i.test(k)) || '') || '{}').voice") is False, 'głos nie wyłączył się'
     page.click('#quick [data-sw=voice]')
-    page.click('#quick [data-seg=engine] button[data-v=ewa]')
+    page.click('#quick [data-seg=engine] button[data-v=zofia]')
     page.wait_for_timeout(300)
     page.screenshot(path=f'{OUT}/7n-quick-night.png')
     page.click('#btn-quick-x')

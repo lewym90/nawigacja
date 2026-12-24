@@ -1,5 +1,6 @@
 // „W pobliżu”: panel z punktami (najbliższe albo po drodze), stacje paliw na mapie, polecenia dowolnymi słowami i mikrofon.
 import { wczytajSlowa, slowa, rozumiej, katOpis, bezOgonkow } from './slowa.js';
+import { rozbierzTrase } from './trasa.js';
 import { Punkty, najblizsze, naTrasie, opis } from './punkty.js';
 import { fuelDetours, bestStation, fmtExtra } from './fuel.js';
 
@@ -100,6 +101,7 @@ export function poblize(app) {
     const t = bezOgonkow(tekst);
     if (lista.length) { const k = KOLEJNOSC.find(([w]) => new RegExp(`^(\\w+ ){0,3}${w}`).test(t)); if (k && lista[k[1]] && !/najbliz\w* \w/.test(t)) return jedz(k[1], true); }
     if (lista.length && /^(nie|zadna|anuluj|zamknij|dziekuje)\b/.test(t)) { zamknij(); return 'Dobrze'; }
+    const tr = rozbierzTrase(tekst); if (tr) return app.trasa(tr);
     const r = rozumiej(tekst);
     if (!r) return null;
     if (r.typ === 'punkty') {

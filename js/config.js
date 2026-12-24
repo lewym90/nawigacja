@@ -33,6 +33,7 @@ export const CONFIG = {
   fuelUrl: './data/fuel.osm.json', // stacje paliw z OSM (bot)
   punktyUrl: './data/punkty/', // stacje, parkingi, apteki… z OSM (automat punkty.yml, raz w miesiącu)
   slowaUrl: './data/slowa.json', // dowolne słowa -> kategoria, marka, polecenie (wspólne z X5 System)
+  drogiUrl: './data/drogi.json', // przebieg autostrad, ekspresówek i dróg krajowych („trasą S19”, tools/build-drogi.py)
   roadPointsUrl: './data/roadpoints.osm.json', // przejazdy kolejowe, progi, szkoły (bot, OSM)
   // Pliki budowane codziennie przez GitHub Actions (tools/build-hazards.mjs): cała Polska, bez zapytań na żywo.
   staticOsmUrl: './data/hazards.osm.json',
@@ -44,7 +45,7 @@ export const CONFIG = {
   zoom: 12,
 };
 
-export const APP_VERSION = '0.41.1';
+export const APP_VERSION = '0.42.0';
 
 export const STORAGE = { settings: 'nav.settings', lastDest: 'nav.lastDest' };
 

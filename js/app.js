@@ -1,12 +1,14 @@
 import { Places } from './places.js';
 import { CONFIG, APP_VERSION, VOICES, loadSettings, saveSettings, STORAGE } from './config.js';
 import { buildStyle, isNight } from './mapstyle.js';
-import { ROUTE_PREFS, DEFAULT_PREF } from './valhalla.js';
+import { ROUTE_PREFS, DEFAULT_PREF, mergeDistinct } from './valhalla.js';
 import { getRoutes } from './provider.js';
 import { FixStore, FIX_LABEL } from './fixes.js';
 import { poblize } from './poblize.js';
 import { katOpis } from './slowa.js';
 import { warianty, uloz } from './odmiana.js';
+import { wczytajDrogi, ulozPrzez, ulozOmin, Ulubione, opisWyboru, glowneDrogi } from './przez.js';
+import { rozbierzTrase } from './trasa.js';
 import { explainRoute } from './explain.js';
 import { TripRecorder, TRIP, speedStops, revealStops, replayFrames, drawPoster, fmtTripTime } from './trip.js';
 import { modeOf, DEFAULT_MODE, MODES } from './modes.js';
@@ -71,6 +73,7 @@ const S = {
   mode: 'idle', // idle | preview | nav
   pos: null,
   dest: null,
+  wybor: null, wyborNastepny: null, wyborPo: [], wyborEx: [], wyborPref: null, wyborBrak: null, wyborZjazdy: [], // trasa po swojemu (przez miasto, drogą, omijając)
   routes: [],
   sel: 0,
   hazardsReady: false,
@@ -334,7 +337,7 @@ function onFix(fix) {
   S.lastFix = fix;
   if (S.przez && haversine([fix.lng, fix.lat], [S.przez.lng, S.przez.lat]) < 150) S.przez = null; // postój zaliczony
   S.pos = fix;
-  if (S.restore && S.mode === 'idle' && !S.sim) { const d = S.restore.dest; S.restore = null; restoreNav(d); }
+  if (S.restore && S.mode === 'idle' && !S.sim) { const d = S.restore.dest; S.wyborNastepny = S.restore.wybor || null; S.restore = null; restoreNav(d); }
   if (S.mode !== 'nav') {
     if (!meMarker) meMarker = new maplibregl.Marker({ element: meEl() }).setLngLat([fix.lng, fix.lat]).addTo(map);
     else meMarker.setLngLat([fix.lng, fix.lat]);
@@ -464,7 +467,20 @@ async function szukajAdresu(q) {
   return uloz(q, w.flatMap((x) => (x.status === 'fulfilled' ? x.value : [])), c[1], c[0]);
 }
 
+/** Wpisane „Kraków przez Rzeszów”: wyniki dla celu, a po stuknięciu trasa po swojemu. */
+async function szukajZTrasa(q) {
+  let t = rozbierzTrase(q); if (t && !t.cel && !t.dom && !t.praca) t = rozbierzTrase(`do ${q}`);
+  if (!t || !t.cel || !(t.przez.length || t.drogi.length || t.omin.miasta.length || t.omin.drogi.length)) return false;
+  if (searchCtrl) searchCtrl.abort();
+  try {
+    const [l, w] = await Promise.all([szukajAdresu(t.cel), wyborZ(t)]); if (input.value.trim() !== q) return true;
+    if (w.nieznane) return false;
+    renderResults(l.slice(0, 6).map((x) => ({ ...x, sub: [opisWyboru(w), x.sub].filter(Boolean).join(' · ') })), (i) => { S.wyborNastepny = w; chooseDest(l[i]); });
+    return true;
+  } catch { return false; }
+}
 async function runSearch(q) {
+  if (!S.assign && !S.pickFrom && await szukajZTrasa(q)) return;
   const zdanie = POB.rozumiej(q);
   const zPunktami = zdanie && zdanie.typ === 'punkty' && !S.assign && !S.pickFrom ? zdanie : null;
   if (zdanie && zdanie.typ === 'cel') { // „jedź na Lipową 12 w Lublinie”
@@ -502,13 +518,13 @@ export function parsePhoton(json) {
   });
 }
 
-function renderResults(list) {
+function renderResults(list, wybierz = null) {
   S.quickShown = false;
   const ul = $('results');
   if (!list.length) ul.innerHTML = '<li class="empty">Brak wyników.</li>';
   else {
     ul.innerHTML = list.map((r, i) => `<li><button data-i="${i}"><span class="r-ico">${icon.pin(22)}</span><span><div class="r-main">${esc(r.main)}</div><div class="r-sub">${esc(r.sub)}</div></span></button></li>`).join('');
-    ul.querySelectorAll('button').forEach((b) => (b.onclick = () => chooseDest(list[+b.dataset.i])));
+    ul.querySelectorAll('button').forEach((b) => (b.onclick = () => (wybierz ? wybierz(+b.dataset.i) : chooseDest(list[+b.dataset.i]))));
   }
   show('results', true);
 }
@@ -531,6 +547,7 @@ async function chooseDest(d) {
     planRoute();
     return;
   }
+  S.wybor = S.wyborNastepny || null; S.wyborNastepny = null;
   input.value = d.main;
   places.addRecent(d);
   S.saveFrom = d;
@@ -608,7 +625,20 @@ async function planRoute() {
   syncFrom();
   toast('Wyznaczam trasę…', 8000);
   try {
-    S.routes = await getRoutes(CONFIG, [from, [d.lng, d.lat]], { costing: travel().costing, alternatives: travel().alternatives, pref: S.pref, omijaj: S.omijaj, fixExclude: await fixEx(from, [d.lng, d.lat]) });
+    const doCelu = [d.lng, d.lat]; const auto = travel().costing === 'auto';
+    if (auto && (!S.wybor || S.wybor.ulubiona)) { const u = ulubione.dla({ lng: from[0], lat: from[1] }, d); S.wybor = u ? { ...u, ulubiona: true } : null; }
+    const fx = await fixEx(from, doCelu); zerujWybor();
+    const [zwykle, moja] = await Promise.all([
+      getRoutes(CONFIG, [from, doCelu], { costing: travel().costing, alternatives: travel().alternatives, pref: (S.wybor && S.wybor.pref) || S.pref, omijaj: S.omijaj, fixExclude: fx }),
+      auto && jestWybor() ? mojaTrasa(from, doCelu, { fixExclude: fx }).catch(() => { S.wyborBrak = 'blad'; return null; }) : null,
+    ]);
+    if (S.dest !== d) return;
+    S.routes = zwykle;
+    if (moja) { // trasa po swojemu pierwsza, obok zwykłe do porównania
+      moja.wybrana = jestWybor();
+      const rozne = mergeDistinct([moja, ...zwykle].map((r) => ({ geometry: { coordinates: r.coords }, r })), 3).map((x) => x.r); if (rozne[0] !== moja) rozne[0] = moja;
+      S.routes = rozne; S.routes.meta = zwykle.meta;
+    }
   } catch (e) {
     toast('Nie udało się wyznaczyć trasy. Spróbuj ponownie.', 4000);
     return;
@@ -658,7 +688,7 @@ async function loadTraffic(routes) {
   routes.forEach((r, i) => { r.traffic = got[i]; });
   const best = routes.reduce((b, r, i) => ((r.traffic && r.traffic.time < (routes[b].traffic?.time ?? Infinity)) ? i : b), S.sel);
   const cur = routes[S.sel].traffic;
-  if (best !== S.sel && cur && cur.time - routes[best].traffic.time >= 120) { S.sel = best; drawRoutes(); }
+  if (best !== S.sel && !routes[S.sel].wybrana && cur && cur.time - routes[best].traffic.time >= 120) { S.sel = best; drawRoutes(); }
   renderRouteCards();
   drawJams(routes[S.sel]);
 }
@@ -711,6 +741,7 @@ function fitRoutes() {
 }
 
 function routeName(r, i) {
+  if (r.wybrana) return `Twoja trasa · ${opisWyboru(S.wybor)}`;
   const via = r.via || r.summary;
   // z ruchem najszybsza to ta z najkrótszym czasem, a nie pierwsza z silnika tras
   const best = S.routes.reduce((b, x, k) => ((x.traffic ? x.traffic.time : x.duration) < (S.routes[b].traffic ? S.routes[b].traffic.time : S.routes[b].duration) ? k : b), 0);
@@ -960,7 +991,7 @@ function setMode(m) {
 
 $('btn-cancel').onclick = () => {
   if (S.pickFrom) endPick();
-  S.from = null; syncFrom();
+  S.from = null; syncFrom(); S.wybor = null; zerujWybor();
   S.routes = []; S.dest = null; clearMarkers(); drawRoutes();
   if (destMarker) { destMarker.remove(); destMarker = null; }
   input.value = '';
@@ -972,6 +1003,8 @@ function startNav({ sim = false } = {}) {
   const route = S.routes[S.sel];
   if (!route) return;
   if (!sim && !S.pos) { toast('Brak sygnału GPS. Wyjdź na otwartą przestrzeń albo użyj symulacji.', 4000); return; }
+  if (jestWybor() && !route.wybrana) { S.wybor = null; zerujWybor(); } // kierowca wybrał inną kartę
+  S.wyborZjazdy = []; S.wyborStart = route.coords[0];
   voice.unlock();
   lockScreen();
   if (!sim) saveSession();
@@ -1246,6 +1279,7 @@ function navTick(fix) {
 
   // Ostrzeżenia
   N.along = g.along;
+  minieteWybor(N, fix);
   markersNear(g.along);
   if (N.trip) N.trip.add(fix);
   const w = N.watch.update(g.along, speedMs, lim);
@@ -1504,7 +1538,12 @@ async function trafficTick(N, g, fix) {
 async function checkFaster(N, cur, fix) {
   const dest = [S.dest.lng, S.dest.lat];
   let rs;
-  try { rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], dest], { costing: 'auto', alternatives: true, pref: S.pref, omijaj: S.omijaj, heading: (fix.speed || 0) > 1.5 ? fix.heading : null, avoidMinor: false }); } catch { return; }
+  try { // przy korku na trasie „po swojemu” proponujemy też zwykłą, ale z postojem i omijaniem, o które prosił kierowca
+    const opt = { costing: 'auto', omijaj: S.omijaj, heading: (fix.speed || 0) > 1.5 ? fix.heading : null, avoidMinor: false, ...prefEx() }; const post = S.przez ? [[S.przez.lng, S.przez.lat]] : [];
+    const po = punktyTrasy(fix, dest);
+    const l = await Promise.all([getRoutes(CONFIG, [[fix.lng, fix.lat], ...post, dest], { ...opt, alternatives: !post.length }), po.length > post.length ? getRoutes(CONFIG, [[fix.lng, fix.lat], ...po, dest], { ...opt, alternatives: false }).then((x) => { x[0].wybrana = true; return x; }) : []]);
+    rs = l.flat();
+  } catch { return; }
   const ts = await Promise.all(rs.map((r) => fetchTraffic(routePoints(r.line), { client: clientId() })));
   let best = -1; let save = 0;
   ts.forEach((t, i) => { const w = t ? worthSwitch(cur.time, t.time) : 0; if (w > save) { save = w; best = i; } });
@@ -1518,7 +1557,7 @@ async function checkFaster(N, cur, fix) {
   const close = () => { show('faster', false); clearTimeout(timer); setTimeout(() => { if (S.nav === N) N.fasterShown = false; }, 600000); };
   const timer = setTimeout(close, 25000);
   $('f-no').onclick = close;
-  $('f-yes').onclick = () => { close(); if (S.nav === N) { N.trafficK = null; N.trafficT = 0; applyNewRoute(N, rs[best]); } };
+  $('f-yes').onclick = () => { close(); if (S.nav === N) { N.trafficK = null; N.trafficT = 0; if (!rs[best].wybrana) S.wyborPo = []; applyNewRoute(N, rs[best]); } };
 }
 
 // Zjechanie z trasy: najpierw jak najszybciej zwykła trasa od miejsca, w którym jesteśmy (jeden strzał do serwera,
@@ -1530,13 +1569,14 @@ async function reroute(fix) {
   toast(travel().say.off, 4000);
   voice.say('Przeliczam trasę', { prio: 3 });
   const dest = [S.dest.lng, S.dest.lat];
-  const po = S.przez && haversine([fix.lng, fix.lat], [S.przez.lng, S.przez.lat]) > 150 ? [[S.przez.lng, S.przez.lat]] : [];
+  zjazdZWyboru(fix);
+  const po = punktyTrasy(fix, dest);
   const head = (f) => ((f.speed || 0) > 1.5 ? f.heading : null);
   // poprawki z pamięci (pobrane przy liczeniu trasy do tego celu) — przeliczenie rusza od razu, bez czekania na sieć
   const fx = fixMemo.to && fixMemo.to[0] === dest[0] && fixMemo.to[1] === dest[1] ? fixMemo.list : await Promise.race([fixEx([fix.lng, fix.lat], dest), new Promise((r) => setTimeout(() => r([]), 600))]);
   fixEx([fix.lng, fix.lat], dest); // w tle odświeżamy pamięć
   try {
-    const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], ...po, dest], { costing: travel().costing, alternatives: false, pref: S.pref, omijaj: S.omijaj, heading: head(fix), avoidMinor: false, fixExclude: fx });
+    const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], ...po, dest], { costing: travel().costing, alternatives: false, omijaj: S.omijaj, heading: head(fix), avoidMinor: false, ...prefEx(fx) });
     if (S.mode !== 'nav' || S.nav !== N) return;
     applyNewRoute(N, rs[0]);
   } catch {
@@ -1545,11 +1585,11 @@ async function reroute(fix) {
   } finally {
     N.rerouting = false;
   }
-  if (travel().costing !== 'auto') return;
+  if (travel().costing !== 'auto' || po.length) return;
   const quick = N.route;
   try { // dopracowanie w tle: podmieniamy tylko gdy jest lepsze i nadal jesteśmy na jej przebiegu
     const f2 = S.lastFix || fix;
-    const rs2 = await getRoutes(CONFIG, [[f2.lng, f2.lat], dest], { costing: 'auto', alternatives: false, pref: S.pref, heading: head(f2), fixExclude: fx });
+    const rs2 = await getRoutes(CONFIG, [[f2.lng, f2.lat], dest], { costing: 'auto', alternatives: false, omijaj: S.omijaj, heading: head(f2), ...prefEx(fx) });
     if (S.mode !== 'nav' || S.nav !== N || N.route !== quick) return;
     if (!String(rs2.meta && rs2.meta.avoid).startsWith('poprawiona')) return;
     const now = S.lastFix || f2;
@@ -1559,7 +1599,7 @@ async function reroute(fix) {
 }
 
 function endNav() {
-  S.przez = null; S.omijaj = null;
+  S.przez = null; S.omijaj = null; S.wybor = null; zerujWybor();
   const memento = S.nav && S.nav.trip && S.nav.trip.summary().meters >= TRIP.minDistM ? { ...S.nav.trip.toJSON(), title: S.dest ? S.dest.main : 'Podróż', date: Date.now() } : null;
   clearSession();
   compass.stop();
@@ -1808,13 +1848,125 @@ async function goViaStation(st) {
   if (!N || !fix) return;
   toast('Wyznaczam trasę…', 5000);
   try {
-    const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], [st.lng, st.lat], [S.dest.lng, S.dest.lat]], { costing: 'auto', alternatives: false, pref: S.pref, omijaj: S.omijaj, avoidMinor: false, heading: (fix.speed || 0) > 1.5 ? fix.heading : null });
+    const cel = [S.dest.lng, S.dest.lat];
+    const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], ...punktyTrasy(fix, cel, st), cel], { costing: 'auto', alternatives: false, omijaj: S.omijaj, avoidMinor: false, heading: (fix.speed || 0) > 1.5 ? fix.heading : null, ...prefEx() });
     if (S.nav !== N) return;
     S.przez = { lng: st.lng, lat: st.lat }; // przeliczenie po zjechaniu z trasy też prowadzi przez to miejsce
     applyNewRoute(N, rs[0]);
     toast(`Zajeżdżamy: ${st.brand}`, 3000);
     voice.say(`Po drodze zajeżdżamy: ${st.brand}`, { prio: 2 });
   } catch { toast('Nie udało się wyznaczyć trasy przez to miejsce', 3500); }
+}
+
+// ---------- Trasa po swojemu: „przez Rzeszów”, „trasą S19”, „omiń Radom”, ulubione (js/trasa.js rozumie, js/przez.js układa) ----------
+function zerujWybor() { S.wyborPo = []; S.wyborEx = []; S.wyborPref = null; S.wyborBrak = null; }
+function jestWybor(w = S.wybor) { return !!w && !!((w.przez || []).length || (w.naDrogach || []).length || (w.omin && ((w.omin.miasta || []).length || (w.omin.naDrogach || []).length))); }
+const prefEx = (fx = fixMemo.list) => ({ pref: S.wyborPref || (S.wybor && S.wybor.pref) || S.pref, fixExclude: S.wyborEx.length ? [...fx.slice(0, 10), ...S.wyborEx] : fx });
+/** Punkty między pozycją a celem: niezaliczony przebieg po swojemu i postój, w kolejności jazdy. */
+function punktyTrasy(poz, cel, postoj = S.przez) {
+  const a = [poz.lng, poz.lat]; const l = S.wyborPo.map((p) => p);
+  if (postoj && haversine(a, [postoj.lng, postoj.lat]) > 150) {
+    const p = [postoj.lng, postoj.lat]; const q = [a, ...l, cel]; let k = 0; let nd = Infinity;
+    for (let i = 0; i < q.length - 1; i++) { const x = haversine(q[i], p) + haversine(p, q[i + 1]) - haversine(q[i], q[i + 1]); if (x < nd) { nd = x; k = i; } }
+    l.splice(k, 0, p);
+  }
+  return l;
+}
+/** Układa przebieg (punkty przelotowe, zamknięcia) i liczy trasę. Zwraca trasę; S.wyborBrak = drogi, których nie da się użyć. */
+async function mojaTrasa(from, cel, opt = {}) {
+  await wczytajDrogi(CONFIG.drogiUrl);
+  const w = S.wybor; const opcje = { auto: { use_distance: (ROUTE_PREFS[S.pref] || ROUTE_PREFS[DEFAULT_PREF]).useDistance, maneuver_penalty: 20 } };
+  const { punkty, brak } = await ulozPrzez(CONFIG.routingOwnUrl, from, cel, { przez: w.przez || [], naDrogach: w.naDrogach || [], opcje });
+  const om = w.omin && ((w.omin.miasta || []).length || (w.omin.naDrogach || []).length) ? await ulozOmin(CONFIG.routingOwnUrl, from, cel, punkty, w.omin, opcje) : null;
+  if (S.wybor !== w) throw new Error('nieaktualne');
+  S.wyborPo = punkty; S.wyborEx = om ? om.ex : []; S.wyborPref = om && om.szybka ? 'fast' : null; S.wyborBrak = { drogi: brak, omin: om ? !om.udalo : false };
+  if (brak.length) S.wybor = { ...w, naDrogach: w.naDrogach.filter((d) => !brak.includes(d)) }; // drogi, której tam nie ma, już nie obiecujemy
+  const fx = opt.fixExclude || fixMemo.list;
+  const rs = await getRoutes(CONFIG, [from, ...punktyTrasy({ lng: from[0], lat: from[1] }, cel), cel], { costing: 'auto', alternatives: false, omijaj: S.omijaj, avoidMinor: false, ...opt, ...prefEx(fx) });
+  return rs[0];
+}
+/** W jeździe: punkt przebiegu za nami już nie wraca do przeliczeń. */
+function minieteWybor(N, fix) {
+  if (!S.wyborPo.length) return;
+  if (N.wyborR !== N.route) { N.wyborR = N.route; N.wyborAt = S.wyborPo.map((p) => { const x = project(N.route.line, p); return x.dist < 150 ? x.along : Infinity; }); }
+  while (S.wyborPo.length && (N.along > N.wyborAt[0] - 30 || haversine([fix.lng, fix.lat], S.wyborPo[0]) < 200)) { S.wyborPo = S.wyborPo.slice(1); N.wyborAt.shift(); }
+}
+/** Zjechanie z trasy: miasto minięte inną drogą uznajemy za zaliczone, a gdy kierowca trzeci raz jedzie po swojemu – nie upieramy się. */
+function zjazdZWyboru(fix) {
+  if (!S.wyborPo.length || !S.dest) return;
+  const a = [fix.lng, fix.lat]; const c = [S.dest.lng, S.dest.lat];
+  // punkt za plecami: jazda przez niego jest dużo dłuższa niż prosto do celu i gorsza niż na starcie
+  const nad = (x, p) => (haversine(x, p) + haversine(p, c)) / Math.max(1, haversine(x, c)); const zaNami = (p) => nad(a, p) > 1.35 && nad(a, p) > 1.1 * nad(S.wyborStart || a, p);
+  while (S.wyborPo.length && (haversine(a, S.wyborPo[0]) < 4000 || zaNami(S.wyborPo[0]))) S.wyborPo = S.wyborPo.slice(1);
+  const t = Date.now(); S.wyborZjazdy = [...(S.wyborZjazdy || []).filter((x) => t - x < 360000), t];
+  if (S.wyborPo.length && S.wyborZjazdy.length >= 3) { S.wyborPo = []; toast('Jadę dalej najszybszą trasą', 4000); }
+}
+const ulubione = new Ulubione((() => { try { return window.localStorage; } catch { return { getItem: () => null, setItem() {} }; } })());
+
+/** Nazwy ze zdania -> miejsca. Punkt z X5 System przychodzi już ze współrzędnymi. */
+async function wyborZ(o) {
+  let nieznane = '';
+  const m = async (x) => { if (typeof x !== 'string') return x; const l = await szukajAdresu(x); if (l.length && l[0].zg >= 0.5) return { nazwa: l[0].main, lng: l[0].lng, lat: l[0].lat }; nieznane = nieznane || x; return null; };
+  const [przez, miasta] = await Promise.all([Promise.all((o.przez || []).map(m)), Promise.all(((o.omin && o.omin.miasta) || []).map(m))]);
+  return { przez: przez.filter(Boolean), naDrogach: o.drogi || [], omin: { miasta: miasta.filter(Boolean), naDrogach: (o.omin && o.omin.drogi) || [] }, ...(nieznane ? { nieznane } : {}) };
+}
+function uwagiWyboru() {
+  const b = S.wyborBrak; if (!b) return ''; if (b === 'blad') return ' Nie udało się ułożyć trasy po twojemu, prowadzę najszybszą.';
+  return `${b.drogi.length ? ` ${b.drogi.length > 1 ? 'Drogi' : 'Droga'} ${b.drogi.join(' i ')} nie ${b.drogi.length > 1 ? 'prowadzą' : 'prowadzi'} w tę stronę.` : ''}${b.omin ? ' Całkiem ominąć się nie da.' : ''}`;
+}
+/** Wykonuje zdanie o przebiegu trasy (rozbierzTrase albo JSON z X5 System) i mówi, co zrobił. */
+async function trasaWg(o) {
+  let cel = null; let w;
+  try {
+    const dom = o.dom ? 'home' : o.praca ? 'work' : null;
+    if (dom) { cel = places.saved().find((x) => x.kind === dom); if (!cel) return dom === 'home' ? 'Nie mam zapisanego domu. Dodaj go w polu wyszukiwania' : 'Nie mam zapisanej pracy. Dodaj ją w polu wyszukiwania'; cel = { main: cel.main, sub: cel.sub, lng: cel.lng, lat: cel.lat }; }
+    const [c, x] = await Promise.all([!cel && typeof o.cel === 'string' && o.cel ? szukajAdresu(o.cel) : null, wyborZ(o)]); w = x;
+    if (c) { if (!c.length || c[0].zg < 0.5) return `Nie znalazłem: ${o.cel}`; cel = c[0]; } else if (!cel && o.cel) cel = o.cel;
+  } catch { return 'Nie udało się połączyć z wyszukiwarką adresów'; }
+  if (w.nieznane) return `Nie znalazłem miejsca: ${w.nieznane}`;
+  const teraz = S.dest && (S.nav || S.mode === 'preview') ? S.dest : null; const skad = S.from || S.pos;
+  if (o.zapomnij) {
+    const d = cel || teraz; if (!d) { const n = ulubione.lista().length; ulubione.zapisz([]); return n ? 'Zapomniałem wszystkie zapamiętane trasy' : 'Nie mam zapamiętanych tras'; }
+    return skad && ulubione.usun(skad, d) ? `Zapomniałem trasę: ${d.main}` : 'Tej trasy nie mam zapamiętanej';
+  }
+  if (o.omin && (o.omin.platne || o.omin.autostrady)) S.omijaj = { ...S.omijaj, ...(o.omin.platne ? { platne: true } : {}), ...(o.omin.autostrady ? { autostrady: true } : {}) };
+  if (o.zapamietaj) {
+    const d = cel || teraz; if (!d) return 'Powiedz, dokąd ma prowadzić ta trasa, na przykład: zawsze jedź do Krakowa przez Rzeszów';
+    if (!skad) return 'Czekam na sygnał GPS';
+    let z = w;
+    if (!jestWybor(z)) { // „zapamiętaj tę trasę”: to, o co poproszono, albo główne drogi trasy na ekranie
+      const r = S.nav ? S.nav.route : S.routes[S.sel]; if (!teraz || !r) return 'Najpierw ustaw trasę, którą mam zapamiętać';
+      if (jestWybor() && (S.nav || r.wybrana)) z = { przez: S.wybor.przez || [], naDrogach: S.wybor.naDrogach || [], omin: S.wybor.omin || {} };
+      else { try { await wczytajDrogi(CONFIG.drogiUrl); } catch { /* bez internetu */ } z = { przez: [], naDrogach: glowneDrogi(r.coords), omin: {} }; }
+      if (!jestWybor(z)) return 'Ta trasa jest za krótka na numery dróg. Powiedz, przez jakie miasto ma prowadzić';
+    }
+    ulubione.dodaj(S.nav && S.nav.route ? { lng: S.nav.route.coords[0][0], lat: S.nav.route.coords[0][1] } : skad, d, z);
+    if (!cel || S.nav || !o.jedz) return `Zapamiętałem. ${d.main}: ${opisWyboru(z)}`;
+  }
+  if (!cel && !teraz) return 'Najpierw powiedz, dokąd jedziemy';
+  const pref = o.pref || (o.szybko ? 'fast' : null); // tylko na tę jazdę, ustawienie zostaje
+  const nowy = cel && !(S.nav && haversine([cel.lng, cel.lat], [S.dest.lng, S.dest.lat]) < 3000);
+  if (nowy) {
+    if (!S.pos) return 'Czekam na sygnał GPS';
+    const omijaj = S.omijaj; if (S.nav) endNav(); S.omijaj = omijaj;
+    S.wyborNastepny = jestWybor(w) ? { ...w, ...(pref ? { pref } : {}) } : pref ? { przez: [], naDrogach: [], omin: {}, pref } : null; // „najszybszą trasą” wygrywa z zapamiętaną
+    const t = await jedzDo(cel, ''); if (t) return t;
+  } else {
+    const p = S.wybor || {}; const kier = w.przez.length || w.naDrogach.length; const po = (l, m, k) => [...(l || []), ...m.filter((x) => !(l || []).some((y) => k(x) === k(y)))];
+    S.wybor = { przez: kier ? w.przez : p.przez || [], naDrogach: kier ? w.naDrogach : p.naDrogach || [], omin: { miasta: po(p.omin && p.omin.miasta, w.omin.miasta, (x) => x.nazwa), naDrogach: po(p.omin && p.omin.naDrogach, w.omin.naDrogach, (x) => x) }, ...(pref || p.pref ? { pref: pref || p.pref } : {}) };
+    const N = S.nav; const fix = S.lastFix;
+    if (N && fix) {
+      toast('Układam trasę…', 6000);
+      if (!jestWybor()) { zerujWybor(); if (!(await policzOdNowa())) return 'Nie udało się przeliczyć trasy'; } else {
+        try {
+          const r = await mojaTrasa([fix.lng, fix.lat], [S.dest.lng, S.dest.lat], { heading: (fix.speed || 0) > 1.5 ? fix.heading : null }); if (S.nav !== N) return '';
+          r.wybrana = jestWybor(); S.wyborZjazdy = []; S.wyborStart = [fix.lng, fix.lat]; applyNewRoute(N, r); saveSession();
+        } catch { S.wybor = p.przez ? p : null; return 'Nie udało się ułożyć takiej trasy, prowadzę dalej jak dotąd'; }
+      }
+    } else await planRoute();
+  }
+  const r = S.nav ? S.nav.route : S.routes[S.sel]; const jak = opisWyboru(S.wybor);
+  return `${nowy ? `Jedziemy: ${S.dest.main}` : 'Dobrze'}${jak ? `, ${jak}` : ''}. ${r ? `${fmtDist(r.distance)}, ${fmtDuration(r.duration)}.` : ''}${uwagiWyboru()}`;
 }
 
 // ---------- Poprawki tras od kierowców ----------
@@ -2005,22 +2157,25 @@ POB = poblize({
     if (co === 'theme') { settings.theme = v; }
     saveSettings(settings); syncMenu(); applyTheme();
   },
-  jedzDo,
+  jedzDo, trasa: trasaWg,
   szukajIJedz: async (q) => {
     let l; try { l = await szukajAdresu(q); } catch { return 'Nie udało się połączyć z wyszukiwarką adresów'; }
     return l.length && l[0].zg >= 0.5 ? jedzDo(l[0], `Jedziemy: ${l[0].main}`) : `Nie znalazłem: ${q}`;
   },
   szybsza: async () => { const N = S.nav; if (!N || !S.lastFix) return false; const t = await fetchTraffic(routePoints(N.route.line, N.along || 0), { client: clientId() }); if (!t || S.nav !== N) return false; N.fasterShown = false; await checkFaster(N, t, S.lastFix); return !!N.fasterShown; },
-  policzOdNowa: async () => {
-    const N = S.nav; const fix = S.lastFix;
-    if (N && fix) {
-      try { const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], [S.dest.lng, S.dest.lat]], { costing: travel().costing, alternatives: false, pref: S.pref, omijaj: S.omijaj, avoidMinor: false, heading: (fix.speed || 0) > 1.5 ? fix.heading : null }); if (S.nav === N) applyNewRoute(N, rs[0]); return true; } catch { return false; }
-    }
-    if (S.dest && S.mode === 'preview') { await planRoute(); return true; }
-    return false;
-  },
+  policzOdNowa,
 });
 POB.katOpis = katOpis;
+/** Trasa jeszcze raz od miejsca, w którym jesteśmy: po zmianie omijania albo rodzaju trasy. */
+async function policzOdNowa() {
+  const N = S.nav; const fix = S.lastFix;
+  if (N && fix) {
+    const cel = [S.dest.lng, S.dest.lat];
+    try { const rs = await getRoutes(CONFIG, [[fix.lng, fix.lat], ...punktyTrasy(fix, cel), cel], { costing: travel().costing, alternatives: false, omijaj: S.omijaj, avoidMinor: false, heading: (fix.speed || 0) > 1.5 ? fix.heading : null, ...prefEx() }); if (S.nav === N) applyNewRoute(N, rs[0]); return true; } catch { return false; }
+  }
+  if (S.dest && S.mode === 'preview') { await planRoute(); return true; }
+  return false;
+}
 /** Cel z głosu: od razu prowadzi (w trakcie jazdy zamienia dotychczasowy cel). */
 async function jedzDo(d, tekst) {
   if (!S.pos) return 'Czekam na sygnał GPS';
@@ -2030,10 +2185,10 @@ async function jedzDo(d, tekst) {
   await chooseDest(d);
   if (!S.routes.length) return 'Nie udało się wyznaczyć trasy';
   startNav();
-  return tekst;
+  return tekst && S.wybor && S.wybor.ulubiona && jestWybor() ? `${tekst}, tak jak lubisz: ${opisWyboru(S.wybor)}` : tekst;
 }
 show('btn-mic-nav', S.mode === 'nav' && POB.mikro);
-window.__nav = { wykonaj: POB.wykonaj, przez: goViaStation, poblize: POB, cam, roadLabels, S, CONFIG, map, voice, settings, onFix, chooseDest, startNav, endNav, parsePhoton, reports };
+window.__nav = { wykonaj: POB.wykonaj, trasa: trasaWg, ulubione, przez: goViaStation, poblize: POB, cam, roadLabels, S, CONFIG, map, voice, settings, onFix, chooseDest, startNav, endNav, parsePhoton, reports };
 
 // Zapis aktualnego celu jako dom / praca / inne
 document.querySelectorAll('#save-row button').forEach((b) => (b.onclick = () => {
@@ -2055,7 +2210,7 @@ const SESSION_MAX_AGE = 45 * 60 * 1000;
 function saveSession() {
   S.sessT = Date.now();
   if (!S.dest) return;
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ dest: S.dest, t: S.sessT })); } catch { /* ignoruj */ }
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ dest: S.dest, t: S.sessT, ...(S.wybor ? { wybor: S.wybor } : {}) })); } catch { /* ignoruj */ }
 }
 function clearSession() { S.sessT = 0; try { localStorage.removeItem(SESSION_KEY); } catch { /* ignoruj */ } }
 function loadSession() {

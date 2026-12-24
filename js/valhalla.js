@@ -216,7 +216,8 @@ export function valhallaRequest(points, { costing = 'auto', alternatives = true,
   // radius: Valhalla bierze pod uwagę WSZYSTKIE drogi w tym promieniu, a nie tylko najbliższą. Bez tego
   // punkt przy chodniku ledwo połączonym z siecią (zamiast sąsiedniej uliczki) daje objazd wokół bloku.
   const R = SNAP_RADIUS[costing] ?? 10;
-  const locations = points.map(([lon, lat]) => ({ lat, lon, radius: R }));
+  // trzeci element punktu = przelotowy (js/przez.js): bez postoju i zawracania, dokładnie na wybranej jezdni
+  const locations = points.map(([lon, lat, przelot]) => (przelot ? { lat, lon, radius: 0, type: 'through' } : { lat, lon, radius: R }));
   if (heading != null && isFinite(heading)) { locations[0].heading = Math.round(((heading % 360) + 360) % 360); locations[0].heading_tolerance = 60; }
   let opts = COSTING_OPTIONS[costing];
   // maneuver_penalty 20 s (domyślnie 5): bez tego Valhalla wybierała jezdnię zbiorczą przez węzeł (dwa razy ustąp pierwszeństwa) zamiast głównej jezdni na wprost
@@ -510,7 +511,7 @@ export async function straightenRamps(route0, requestFn) {
 }
 
 export async function fetchValhallaRoutes(base, points, { costing = 'auto', alternatives = true, heading = null, pref = DEFAULT_PREF, avoidMinor = true, timeoutMs = 9000, fixExclude = null, omijaj = null } = {}) {
-  const fixes = (fixExclude || []).slice(0, 30);
+  const fixes = (fixExclude || []).slice(0, 46);
   const get = async (hd, pts, exact, exclude = null, alt = alternatives, pf = pref) => {
     // poprawki kierowców zawsze na początku listy (limit serwera 50 punktów), potem omijanie dróg polnych
     if (fixes.length) exclude = [...fixes, ...(exclude || [])].slice(0, 50);

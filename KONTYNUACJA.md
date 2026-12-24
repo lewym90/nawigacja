@@ -333,4 +333,9 @@ Koniec pliku. Po przeczytaniu i uruchomieniu testów: napisz właścicielowi kr�
 - Offline: service worker trzyma punkty w osobnej pamięci `nav-punkty` (kategoria pobrana raz działa bez internetu; świeże w tle raz na dobę).
 - Most: `__x5.polecenie(id, tekst)` → `X5.odpowiedz(id, JSON tekstu | 'null')`.
 - 0.41.1: `__x5.zajedz(lat, lon, nazwa, opis)` – punkt z ekranu „W pobliżu” radia; w prowadzeniu jako postój (`'postoj'`), inaczej jak `jedz`.
+- 0.42.0: **trasa po swojemu** – „do Krakowa przez Rzeszów”, „na Rzeszów i Kraków”, „trasą S19”, „siódemką”, „omiń Radom”, „zawsze jeźdź do Krakowa przez Rzeszów”, „zapamiętaj tę trasę”, „zapomnij trasę”; głosem, w wyszukiwarce i w trakcie jazdy.
+  - `js/trasa.js` rozumie zdanie (role słów, kolejność dowolna), `js/przez.js` układa przebieg: punkty przelotowe `[lng, lat, 1]` (radius 0, `type: through`, po jednym na jezdnię – inaczej silnik zawraca na węźle), omijanie przez `exclude_locations` w kilku rundach, ulubione w `localStorage nav.ulubione` (działają też z powrotem).
+  - Stan: `S.wybor`, `S.wyborPo` (punkty jeszcze niezaliczone), `S.wyborEx`, `S.wyborPref`. Każde liczenie trasy w jeździe bierze `punktyTrasy()` i `prefEx()`. Trzeci zjazd w 6 minut = kierowca chce inaczej, punkty znikają.
+  - `data/drogi.json`: 108 dróg (A, S, DK) z kafli OSM, ręcznie: `python3 tools/build-drogi.py`. Most X5: `__x5.trasa(id, json)`.
+  - Pomiar: Lublin–Kraków zwykła 306 km/223 min, przez Rzeszów (S19+A4) 325 km/207 min. Test na prawdziwym silniku: `python3 test/browser/trasa.py <katalog> <miasta.json z X5>`.
 - Test: `python3 test/browser/punkty.py <katalog>` (iPhone dzień/noc i radio, prawdziwa mapa).

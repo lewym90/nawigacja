@@ -17,7 +17,7 @@ function start() {
   document.documentElement.classList.add('x5');
   geolokalizacja();
   mowa();
-  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, jedz, zajedz, szukaj, polecenie, stan: () => wyslany, grajEv, pod });
+  window.__x5 = Object.assign(window.__x5 || {}, { fix, ttsEv, home, jedz, zajedz, szukaj, polecenie, trasa: trasaPo, stan: () => wyslany, grajEv, pod });
   if (typeof X5.graj === 'function') Object.assign(window.__x5, { graj, ucisz: uciszGranie }); // starsze X5 System: zostaje <audio>
   obserwuj();
   pomiarKlatek();
@@ -296,6 +296,13 @@ function szukaj(tekst) {
 async function polecenie(id, tekst) {
   let o = null;
   try { const N = window.__nav; if (N && N.wykonaj) o = await N.wykonaj(String(tekst || '')); } catch (e) { console.error(e); }
+  try { X5.odpowiedz(String(id), o === null ? 'null' : JSON.stringify(o)); } catch { /* starsze X5 System */ }
+}
+
+/** Trasa po swojemu z asystenta: JSON { cel, przez, drogi, omin, dom, praca, zapamietaj, zapomnij, jedz }; miejsca ze współrzędnymi albo słowami. */
+async function trasaPo(id, json) {
+  let o = null;
+  try { const N = window.__nav; if (N && N.trasa) o = await N.trasa(JSON.parse(json)); } catch (e) { console.error(e); }
   try { X5.odpowiedz(String(id), o === null ? 'null' : JSON.stringify(o)); } catch { /* starsze X5 System */ }
 }
 
