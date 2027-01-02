@@ -144,7 +144,7 @@ Usługi nawigacji:
 | Ścieżka | Co | Instalacja |
 |---|---|---|
 | `/valhalla` | Valhalla 3.9.1 (docker `valhalla-scripted`, 127.0.0.1:8002), dane z release `valhalla-pl` | `server/install-valhalla.sh` |
-| `/nav-tts` | lektor Ewa (Pocket TTS) | `server/install.sh` |
+| `/nav-tts` | lektorzy Marek i Zofia (edge-tts), Agata (Gemini); Ewa usunięta z serwera 2.01.2027 | `server/install.sh` |
 | `/fixes` | wspólna baza poprawek tras (stdlib Python + sqlite, 127.0.0.1:18788, systemd `nav-fixes`) | `server/install-fixes.sh` |
 
 **Instalacja nav-fixes (jeszcze NIE potwierdzona jako wykonana, zapytaj właściciela lub sprawdź `curl -s https://188-68-247-201.sslip.io/fixes/health`):** komenda w jednej linii, z SHA commita, bo `raw.githubusercontent.com` cache'uje ok. 5 min:
